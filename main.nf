@@ -196,11 +196,11 @@ workflow {
             log.warn "--${it} is a build-database option and is ignored by --cmd abundance; " +
                 "--cell_abundance reads copy_numbers.tsv from --db"
         }
-        ['gtdb_ssu', 'gtdb_metadata', 'merge_gtdb_suffixes'].findAll { params[it] }.each {
+        ['gtdb_ssu', 'gtdb_metadata'].findAll { params[it] }.each {
             log.warn "--${it} is a build-database option and is ignored by --cmd abundance"
         }
         // These have defaults, so only a changed value is warned about (F74 d)
-        changedFromDefault(['gtdb_min_length', 'cross_genus_rule']).each {
+        changedFromDefault(['merge_gtdb_suffixes', 'gtdb_min_length', 'cross_genus_rule']).each {
             log.warn "--${it} is a build-database option and is ignored by --cmd abundance"
         }
 
@@ -257,9 +257,9 @@ workflow {
     }
 
     else if (params.cmd == 'build-database') {
-        // BUILD_DB does not read --gtdb_min_length, so a changed value is refused too
-        def gtdb_only = ['gtdb_metadata', 'merge_gtdb_suffixes'].findAll { params[it] } +
-            changedFromDefault(['gtdb_min_length'])
+        // BUILD_DB does not read --merge_gtdb_suffixes or --gtdb_min_length, so a changed value is refused too
+        def gtdb_only = ['gtdb_metadata'].findAll { params[it] } +
+            changedFromDefault(['merge_gtdb_suffixes', 'gtdb_min_length'])
         if (gtdb_only)
             error gtdb_only.collect { "--${it}" }.join(' and ') + " needs --gtdb_ssu (a GTDB SSU file)"
         if (!params.sequences || !params.seq2tax)

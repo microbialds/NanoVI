@@ -230,9 +230,9 @@ nextflow_pipeline {
         }
     }
 
-    test("--copy_numbers, --gtdb_ssu, --gtdb_min_length and --cross_genus_rule in abundance mode are ignored with a warning") {
+    test("--copy_numbers, --gtdb_ssu, --merge_gtdb_suffixes, --gtdb_min_length and --cross_genus_rule in abundance mode are ignored with a warning") {
         tag "stub"
-        options "-profile test -stub-run --cell_abundance true --copy_numbers ${projectDir}/tests/test_data/e2e/copy_number_sources.tsv --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --gtdb_min_length 1000 --cross_genus_rule remove"
+        options "-profile test -stub-run --cell_abundance true --copy_numbers ${projectDir}/tests/test_data/e2e/copy_number_sources.tsv --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --merge_gtdb_suffixes false --gtdb_min_length 1000 --cross_genus_rule remove"
 
         when {
             params {
@@ -245,8 +245,8 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            // --gtdb_min_length and --cross_genus_rule only when changed from their defaults (F74 d)
-            ["--copy_numbers", "--gtdb_ssu", "--gtdb_min_length", "--cross_genus_rule"].each { name ->
+            // --merge_gtdb_suffixes, --gtdb_min_length and --cross_genus_rule only when changed from their defaults (F74 d)
+            ["--copy_numbers", "--gtdb_ssu", "--merge_gtdb_suffixes", "--gtdb_min_length", "--cross_genus_rule"].each { name ->
                 def warning = "${name} is a build-database option and is ignored by --cmd abundance"
                 assert (workflow.stdout + workflow.stderr).any { it.contains(warning) } ||
                     file("${metaDir}/nextflow.log").text.contains(warning)
@@ -812,7 +812,7 @@ nextflow_pipeline {
 
     test("build-database with --gtdb_ssu builds from a GTDB SSU file") {
         tag "stub"
-        options "-profile test -stub-run --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --gtdb_metadata ${projectDir}/tests/test_data/e2e/{copy_number_sources,sources}.tsv,${projectDir}/tests/test_data/e2e/copy_number_sources.tsv --merge_gtdb_suffixes true --db_name db_gtdb"
+        options "-profile test -stub-run --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --gtdb_metadata ${projectDir}/tests/test_data/e2e/{copy_number_sources,sources}.tsv,${projectDir}/tests/test_data/e2e/copy_number_sources.tsv --db_name db_gtdb"
 
         when {
             params {
@@ -835,6 +835,26 @@ nextflow_pipeline {
             def (prefix, rest) = task.hash.split('/')
             def taskDir = new File("${metaDir}/../work/${prefix}").listFiles().find { it.name.startsWith(rest) }
             assert new File(taskDir, 'gtdb_metadata').list().sort() == ['copy_number_sources.tsv', 'sources.tsv']
+        }
+    }
+
+    test("build-database with --gtdb_ssu and --merge_gtdb_suffixes false omits merged_species.tsv") {
+        tag "stub"
+        options "-profile test -stub-run --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --merge_gtdb_suffixes false --db_name db_gtdb_unmerged"
+
+        when {
+            params {
+                cmd        = "build-database"
+                output_dir = "${outputDir}"
+            }
+        }
+
+        then {
+            assert workflow.success
+            ['species_taxid.fasta', 'taxonomy.tsv', 'identical_16s.tsv', 'cross_genus_identical.tsv'].each {
+                assert file("${outputDir}/db_gtdb_unmerged/${it}").exists()
+            }
+            assert !file("${outputDir}/db_gtdb_unmerged/merged_species.tsv").exists()
         }
     }
 
@@ -911,7 +931,7 @@ nextflow_pipeline {
         }
     }
 
-    // BUILD_DB does not read it; only a changed value is refused, the default is not
+    // BUILD_DB does not read them; only a changed value is refused, the default is not
     test("build-database refuses a changed --gtdb_min_length without --gtdb_ssu") {
         tag "stub"
         options "-profile test -stub-run --gtdb_min_length 1200"
@@ -929,6 +949,26 @@ nextflow_pipeline {
         then {
             assert workflow.failed
             assert (workflow.stdout + workflow.stderr).any { it.contains("--gtdb_min_length needs --gtdb_ssu") }
+        }
+    }
+
+    test("build-database refuses a changed --merge_gtdb_suffixes without --gtdb_ssu") {
+        tag "stub"
+        options "-profile test -stub-run --merge_gtdb_suffixes false"
+
+        when {
+            params {
+                cmd           = "build-database"
+                output_dir    = "${outputDir}"
+                sequences     = "${projectDir}/tests/test_data/mock_db/species_taxid.fasta"
+                seq2tax       = "${projectDir}/tests/test_data/mock_db/taxonomy.tsv"
+                ncbi_taxonomy = "${projectDir}/tests/test_data/mock_db"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).any { it.contains("--merge_gtdb_suffixes needs --gtdb_ssu") }
         }
     }
 
@@ -1738,12 +1778,38 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            // The fixture's database was built from the same records with build_gtdb_db.py (its README)
+            // The fixture's database was built from the same records with build_gtdb_db.py (its README);
+            // with merge_gtdb_suffixes = true by default, merged_species.tsv is also written
             ['species_taxid.fasta', 'taxonomy.tsv', 'copy_numbers.tsv'].each {
                 assert file("${outputDir}/e2e/${it}").text == file("${projectDir}/tests/test_data/e2e/db/${it}").text
             }
             assert file("${outputDir}/e2e/identical_16s.tsv").exists()
             assert file("${outputDir}/e2e/cross_genus_identical.tsv").exists()
+            assert file("${outputDir}/e2e/merged_species.tsv").exists()
+        }
+    }
+
+    test("build-database --gtdb_ssu --merge_gtdb_suffixes false omits merged_species.tsv on e2e rebuild") {
+        tag "e2e"
+        options "-profile test,${System.getenv('NANOVI_E2E_PROFILE') ?: 'docker'} --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --db_name e2e_unmerged --gtdb_min_length 1000 --merge_gtdb_suffixes false --copy_numbers ${projectDir}/tests/test_data/e2e/copy_number_sources.tsv"
+
+        when {
+            params {
+                cmd        = "build-database"
+                output_dir = "${outputDir}"
+            }
+        }
+
+        then {
+            assert workflow.success
+            ['taxonomy.tsv', 'copy_numbers.tsv'].each {
+                assert file("${outputDir}/e2e_unmerged/${it}").text == file("${projectDir}/tests/test_data/e2e/db/${it}").text
+            }
+            assert file("${outputDir}/e2e_unmerged/species_taxid.fasta").text ==
+                file("${projectDir}/tests/test_data/e2e/db/species_taxid.fasta").text.replace(':e2e:', ':e2e_unmerged:')
+            assert file("${outputDir}/e2e_unmerged/identical_16s.tsv").exists()
+            assert file("${outputDir}/e2e_unmerged/cross_genus_identical.tsv").exists()
+            assert !file("${outputDir}/e2e_unmerged/merged_species.tsv").exists()
         }
     }
 }

@@ -186,7 +186,7 @@ Each step or output and the condition under which it runs, as the code tests it.
 | `BUILD_DATABASE`, `BUILD_DB` | `params.cmd == 'build-database'` without `params.gtdb_ssu` | `main.nf` |
 | `BUILD_GTDB_DATABASE`, `BUILD_GTDB_DB` | `params.cmd == 'build-database' && params.gtdb_ssu` | `main.nf` |
 | `BUILD_GTDB_DB`: `copy_numbers.tsv` | `params.gtdb_metadata` or `params.copy_numbers` | `main.nf` |
-| `BUILD_GTDB_DB`: `merged_species.tsv` | `params.merge_gtdb_suffixes` | `modules/local/build_database.nf` |
+| `BUILD_GTDB_DB`: `merged_species.tsv` | `params.merge_gtdb_suffixes` (default `true`) | `modules/local/build_database.nf` |
 | `BUILD_DB`: `copy_numbers.tsv` | `params.copy_numbers` or `params.rrndb_pantaxa` | `main.nf` |
 | `BUILD_DB`, `BUILD_GTDB_DB`: `cross_genus_removed.tsv`, `cross_genus_emptied.tsv` | `params.cross_genus_rule != 'keep'` | `modules/local/build_database.nf` |
 | `COLLAPSE_TAXONOMY`, `COLLAPSE` | `params.cmd == 'collapse-taxonomy'` | `main.nf` |

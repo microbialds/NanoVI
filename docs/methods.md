@@ -358,7 +358,7 @@ release 1.2.0, each benchmarked in its own report and off by default.
 | Intervals | off (`--credible_intervals`) | D7, D27 | 95% coverage 93% / 81% / 38% at 1k / 10k / 50k reads (section 6, §8) |
 | `shared_read_fraction` | always | D27 | AUC 0.75-0.84 for flagging misses (§8) |
 | Reference database | exact GTDB r226 | D23 | Clustered variants failed through cross-genus identical sequences: species L1 0.52 (99.5% clusters) and 1.24 (ssu_reps) against 0.13 (§4.2) |
-| GTDB names | suffixes kept (`--merge-gtdb-suffixes` to merge) | D4 | GTDB treats suffixed species as distinct. Cost on GTDB: siblings split (*L. monocytogenes* / *L. monocytogenes_B* in 70 of 93 samples), +0.4 to +2.3 false-positive species on even simulations scored on merged names; real samples within 0.003 in L1 (§13) |
+| GTDB names | suffixes merged (`--no-merge-gtdb-suffixes` to keep) | D4 | Prevents GTDB clade suffixes (*L. monocytogenes* / *L. monocytogenes_B* in 70 of 93 samples) from splitting 16S profiles and inflating raw species false positives (+0.4 to +3.7 FPs on simulations); `merged_species.tsv` records all merged GTDB species (§13) |
 | Species names | whole (`--binomial_names` to cut) | D4, F17 | Cutting to two words merged distinct species with longer names (`Candidatus` names, NCBI subspecies) |
 | Identical-16S column | always | D24 | Species with identical 16S are not identifiable: *S. argenteus* estimated at 0 against a realised 50% of its pair, *E. fergusonii*'s reads given to *E. coli*; species L1 0.131 against group L1 0.010 on the simulations (§4.5, §10) |
 | Cross-genus sequences | kept (`--cross-genus-rule keep`) | D38 | Each of the three rules gave 0.1-0.4 fewer false-positive species per sample, but made species L1 on the real mocks worse on 12-13 of 13 samples (+0.004 to +0.006), because the mock strains carry some of these sequences; the simulations, which exclude every genome with such a sequence, improved by at most 0.002 (cross_genus §5, §6) |
@@ -386,14 +386,14 @@ custom taxonomy):
   strains are all represented.
 - **Species.** One tax ID per species name, numbered in alphabetical order, so a
   rebuild gives the same IDs. Lineages come from GTDB's headers.
-- **GTDB names are kept with their suffixes by default** (D4, F16): `Listeria
-  monocytogenes_B` and `Pseudomonas_E` stay distinct from `Listeria monocytogenes` and
-  `Pseudomonas`, as GTDB treats them. `--merge-gtdb-suffixes` strips the suffixes,
-  merges those species and genera into one tax ID each, and lists the merges in
-  `merged_species.tsv`.
-- **GTDB r226.** With `--merge-gtdb-suffixes`: 232,447 sequences over 59,037 species with
+- **GTDB clade suffixes are stripped by default** (`--merge-gtdb-suffixes`): `Listeria
+  monocytogenes_B` and `Pseudomonas_E` merge into `Listeria monocytogenes` and
+  `Pseudomonas`, with all multi-species merges listed in `merged_species.tsv`. Pass
+  `--no-merge-gtdb-suffixes` (`--merge_gtdb_suffixes false`) to keep GTDB's suffixed
+  species and genera as separate tax IDs (D4, F16).
+- **GTDB r226.** With the default (`--merge-gtdb-suffixes`): 232,447 sequences over 59,037 species with
   a sequence (81,173 species in `taxonomy.tsv`); 1,529 merged names from 4,787 GTDB
-  species, 26 across genera. With the default: 233,611 sequences over 62,295 species with
+  species, 26 across genera. With `--no-merge-gtdb-suffixes`: 233,611 sequences over 62,295 species with
   a sequence (84,596 in `taxonomy.tsv`).
 - **The database is very uneven** (§2, merged build): median 1 sequence per species,
   95th percentile 8, 99th 36, maximum 14,661 (*Escherichia coli*); 39,384 species have
@@ -528,8 +528,9 @@ matplotlib for the figures and Vega-Lite for the interactive ones.
   false positives.
 - **The intervals are sampling intervals.** Their coverage falls to 38% at 50,000 reads
   (section 6).
-- **GTDB's suffixed siblings split** with the default build (section 9). Use
-  `--merge-gtdb-suffixes` for names that follow standard nomenclature.
+- **GTDB's suffixed siblings** are merged by default (`--merge-gtdb-suffixes`, written to
+  `merged_species.tsv`); pass `--no-merge-gtdb-suffixes` (`--merge_gtdb_suffixes false`)
+  to keep GTDB's clade suffixes distinct (section 9).
 - **The benchmark's limits** (§12): one simulated community, real data subsampled to
   10,000 reads, and species (not genus) exclusion. The gut mock's reads deviate from its
   theoretical composition in a pattern of amplification bias, which the read-level

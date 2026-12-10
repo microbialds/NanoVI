@@ -26,7 +26,8 @@ from taxonomy import (
     create_unique_seq_dict,
     create_reduced_fasta,
     build_ncbi_taxonomy,
-    build_direct_taxonomy
+    build_direct_taxonomy,
+    validate_integer_tax_ids,
 )
 
 from _version import __version__
@@ -91,20 +92,24 @@ def main():
 def run_build_database(args):
     if not args.db_name:
         raise ValueError("Please provide a database name.")
-    # The copy-number source is read first, so a bad one fails before the build (F58)
+    # Validate inputs (copy-number source and integer tax_ids) before creating custom_db_path (F58, P-M3)
     copy_number_source = copy_numbers.read_copy_number_source(table=args.copy_numbers,
                                                               rrndb_pantaxa=args.rrndb_pantaxa)
-    custom_db_path = os.path.join(os.getcwd(), args.db_name)
-    if not os.path.exists(custom_db_path):
-        os.makedirs(custom_db_path)
-    print(f"custom database generating at path: {custom_db_path} ...")
+    raw_seq2tax = create_direct_seq2tax_dict(args.seq2tax)
+    validate_integer_tax_ids(set(raw_seq2tax.values()), source=args.seq2tax)
 
     if args.ncbi_taxonomy:
         dict_names = create_names_dict(os.path.join(args.ncbi_taxonomy, 'names.dmp'))
         dict_nodes = create_nodes_dict(os.path.join(args.ncbi_taxonomy, 'nodes.dmp'))
         seq2tax = create_species_seq2tax_dict(args.seq2tax, dict_nodes)
+        validate_integer_tax_ids(set(seq2tax.values()), source=args.ncbi_taxonomy)
     else:
-        seq2tax = create_direct_seq2tax_dict(args.seq2tax)
+        seq2tax = raw_seq2tax
+
+    custom_db_path = os.path.join(os.getcwd(), args.db_name)
+    if not os.path.exists(custom_db_path):
+        os.makedirs(custom_db_path)
+    print(f"custom database generating at path: {custom_db_path} ...")
 
     db_unique_ids = set(seq2tax.values())
     dict_fasta = create_unique_seq_dict(args.sequences, seq2tax)

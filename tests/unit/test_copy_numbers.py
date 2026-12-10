@@ -152,8 +152,18 @@ def test_build_gtdb_db_writes_copy_numbers_from_the_metadata(tmp_path):
     ssu, meta, out = tmp_path / 'ssu.fna', tmp_path / 'bac120_metadata_r0.tsv.gz', tmp_path / 'db'
     ssu_fasta(ssu)
     write_metadata(meta, METADATA)
+    # Default (--merge-gtdb-suffixes): Alpha_A one (6, 8) and Alpha one (3) pool -> median 6 (3 genomes)
     result = subprocess.run([sys.executable, os.path.join(BIN, 'build_gtdb_db.py'), '--ssu', str(ssu),
                              '--output-dir', str(out), '--gtdb-metadata', str(meta)],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    cn_merged = pd.read_csv(out / 'copy_numbers.tsv', sep='\t', dtype=str, keep_default_na=False)
+    assert cn_merged[['species', 'copy_number', 'level', 'n_genomes']].values.tolist() == [
+        ['Alpha one', '6', 'species', '3'],
+        ['Beta one', '6', 'family', '']]
+    # With --no-merge-gtdb-suffixes: Alpha one (3) and Alpha_A one (7) stay distinct -> Beta one family median 5
+    result = subprocess.run([sys.executable, os.path.join(BIN, 'build_gtdb_db.py'), '--ssu', str(ssu),
+                             '--output-dir', str(out), '--gtdb-metadata', str(meta), '--no-merge-gtdb-suffixes'],
                             cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     cn = pd.read_csv(out / 'copy_numbers.tsv', sep='\t', dtype=str, keep_default_na=False)

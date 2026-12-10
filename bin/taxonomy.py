@@ -61,14 +61,26 @@ def lineage_dict_from_tid(taxid, nodes_dict, names_dict):
     """
     Given a taxid, walk up the tree (using nodes_dict, names_dict) and produce
     a tuple with (tax_id, species, genus, family, order, class, phylum, superkingdom).
+
+    Post-2024 NCBI taxdumps rename the top-level prokaryotic rank from
+    'superkingdom' to 'domain'; 'domain' fills the 'superkingdom' slot when no
+    'superkingdom' rank is present in the lineage.
     """
+    taxid = str(taxid)
     lineage_list = [taxid] + [""] * (len(RANKS_PRINTOUT) - 1)
-    while names_dict[taxid] != "root":
-        tup = nodes_dict[taxid]
-        if tup[1] in RANKS_PRINTOUT:
-            idx = RANKS_PRINTOUT.index(tup[1])
+    superkingdom_idx = RANKS_PRINTOUT.index("superkingdom")
+    visited = set()
+    while taxid in nodes_dict and names_dict.get(taxid) != "root" and taxid not in visited:
+        visited.add(taxid)
+        parent, rank = nodes_dict[taxid]
+        if rank in TAXONOMY_RANKS:
+            idx = RANKS_PRINTOUT.index(rank)
             lineage_list[idx] = names_dict[taxid]
-        taxid = tup[0]
+        elif rank == "domain" and not lineage_list[superkingdom_idx]:
+            lineage_list[superkingdom_idx] = names_dict[taxid]
+        if parent == taxid:
+            break
+        taxid = parent
     return tuple(lineage_list)
 
 def create_nodes_dict(nodes_path):
@@ -77,7 +89,7 @@ def create_nodes_dict(nodes_path):
     { tax_id: (parent_tax_id, rank) }
     """
     node_headers = ['tax_id', 'parent_tax_id', 'rank']
-    nodes_df = pd.read_csv(nodes_path, sep='|', header=None, dtype=str)[[0, 1, 2]]
+    nodes_df = pd.read_csv(nodes_path, sep='|', header=None, usecols=[0, 1, 2], dtype=str)
     nodes_df.columns = node_headers
     for col in nodes_df.columns:
         nodes_df[col] = nodes_df[col].str.strip()
@@ -89,7 +101,7 @@ def create_names_dict(names_path):
     for only 'scientific name' entries.
     """
     name_headers = ['tax_id', 'name_txt', 'name_class']
-    names_df = pd.read_csv(names_path, sep='|', index_col=False, header=None, dtype=str).drop([2, 4], axis=1)
+    names_df = pd.read_csv(names_path, sep='|', header=None, usecols=[0, 1, 3], dtype=str)
     names_df.columns = name_headers
     for col in names_df.columns:
         names_df[col] = names_df[col].str.strip()
@@ -99,14 +111,48 @@ def create_names_dict(names_path):
 def get_species_tid(tid, nodes_dict):
     """
     Given an arbitrary taxid, walk up the lineage until we hit a recognized rank (species, genus, etc.).
-    Returns that 'species-level' taxid (or whichever rank from TAXONOMY_RANKS is encountered).
+    Returns that 'species-level' taxid (or whichever rank from TAXONOMY_RANKS / 'domain' is encountered).
+    Raises ValueError if the taxid is missing, hits an unmapped parent, or reaches a root self-loop / cycle
+    without encountering any recognized rank.
     """
-    if str(tid) not in nodes_dict:
-        raise ValueError(f"Taxid:{tid} not found in nodes file.")
-    # Move up the lineage until the rank is in TAXONOMY_RANKS
-    while nodes_dict[str(tid)][1] not in TAXONOMY_RANKS:
-        tid = nodes_dict[str(tid)][0]
-    return tid
+    orig_tid = tid
+    cur = str(tid)
+    if cur not in nodes_dict:
+        raise ValueError(f"Taxid:{orig_tid} not found in nodes file.")
+    recognized_ranks = set(TAXONOMY_RANKS) | {"domain"}
+    visited = set()
+    while nodes_dict[cur][1] not in recognized_ranks:
+        visited.add(cur)
+        parent = nodes_dict[cur][0]
+        if parent == cur or parent in visited:
+            raise ValueError(
+                f"Taxid:{orig_tid} has no recognized taxonomic rank before root ({cur})."
+            )
+        if parent not in nodes_dict:
+            raise ValueError(
+                f"Parent taxid:{parent} of taxid:{orig_tid} not found in nodes file."
+            )
+        cur = parent
+    return cur
+
+def validate_integer_tax_ids(tax_ids, source="--seq2tax"):
+    """
+    Ensure every tax_id is a canonical non-negative 64-bit integer string,
+    as required by likelihood.py (int(...)) and read_scores.py (np.int64).
+    """
+    max_int64 = int(np.iinfo(np.int64).max)
+    for tid in tax_ids:
+        s = str(tid)
+        try:
+            val = int(s)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid tax_id {tid!r} in {source}: NanoVI requires integer tax_ids (e.g. 1, 287)."
+            ) from exc
+        if val < 0 or val > max_int64 or str(val) != s:
+            raise ValueError(
+                f"Invalid tax_id {tid!r} in {source}: tax_id must be a canonical non-negative 64-bit integer."
+            )
 
 def create_species_seq2tax_dict(seq2tax_path, nodes_dict):
     """
@@ -116,6 +162,8 @@ def create_species_seq2tax_dict(seq2tax_path, nodes_dict):
     seq2tax_dict, species_id_dict = {}, {}
     with open(seq2tax_path, encoding="utf8") as file:
         for line in file:
+            if not line.strip():
+                continue
             seqid, tid = line.rstrip().split("\t")
             if tid in species_id_dict:
                 species_tid = species_id_dict[tid]
@@ -133,6 +181,8 @@ def create_direct_seq2tax_dict(seq2tax_path):
     seq2_taxid = {}
     with open(seq2tax_path, encoding="utf8") as file:
         for line in file:
+            if not line.strip():
+                continue
             seqid, taxid = line.rstrip().split("\t")
             seq2_taxid[seqid] = taxid
     return seq2_taxid
@@ -141,6 +191,8 @@ def create_unique_seq_dict(db_fasta_path, seq2tax_dict):
     """
     For each unique sequence (or reverse complement),
     store the taxids and descriptions in a dictionary to remove redundancy.
+    Sequences are normalized to uppercase so soft-masked lowercase bases
+    deduplicate identically.
     Returns: { Seq: { taxid: [list_of_descriptions] } }
     """
     # Biopython is imported here, not for every step that uses this module (F51)
@@ -150,21 +202,23 @@ def create_unique_seq_dict(db_fasta_path, seq2tax_dict):
     for record in SeqIO.parse(db_fasta_path, "fasta"):
         tid = seq2tax_dict.get(record.id)
         if tid:
+            seq = record.seq.upper()
             # Check if we already have this seq or its revcomp
-            if record.seq in fasta_dict:
-                if tid in fasta_dict[record.seq]:
-                    fasta_dict[record.seq][tid].append(record.description)
+            if seq in fasta_dict:
+                if tid in fasta_dict[seq]:
+                    fasta_dict[seq][tid].append(record.description)
                 else:
-                    fasta_dict[record.seq][tid] = [record.description]
-            elif record.seq.reverse_complement() in fasta_dict:
-                revcomp = record.seq.reverse_complement()
-                if tid in fasta_dict[revcomp]:
-                    fasta_dict[revcomp][tid].append(record.description)
-                else:
-                    fasta_dict[revcomp][tid] = [record.description]
+                    fasta_dict[seq][tid] = [record.description]
             else:
-                # new entry
-                fasta_dict[record.seq] = {tid: [record.description]}
+                revcomp = seq.reverse_complement()
+                if revcomp in fasta_dict:
+                    if tid in fasta_dict[revcomp]:
+                        fasta_dict[revcomp][tid].append(record.description)
+                    else:
+                        fasta_dict[revcomp][tid] = [record.description]
+                else:
+                    # new entry
+                    fasta_dict[seq] = {tid: [record.description]}
     return fasta_dict
 
 def create_reduced_fasta(fasta_dict, db_name):
