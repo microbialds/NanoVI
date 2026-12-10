@@ -603,7 +603,7 @@ class TestBuildDatabase:
         ssu = tmp_path / 'ssu.fna'
         ssu.write_text(''.join(f'{h}\n{s}\n' for h, s in records))
         out = tmp_path / 'db'
-        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), min_length=900)
+        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), min_length=900, merge_suffixes=False)
 
         tax = pd.read_csv(out / 'taxonomy.tsv', sep='\t', dtype=str)
         assert list(tax.columns) == build_gtdb_db.RANKS_OUT
@@ -632,7 +632,8 @@ class TestBuildDatabase:
         ssu = tmp_path / 'ssu.fna'
         ssu.write_text(''.join(f'{h}\n{s}\n' for h, s in records))
         out = tmp_path / 'db'
-        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), merge_suffixes=True)
+        # merge_suffixes=True is now the default
+        build_gtdb_db.build_database(str(ssu), 'testdb', str(out))
 
         tax = pd.read_csv(out / 'taxonomy.tsv', sep='\t', dtype=str)
         assert list(tax['species']) == ['Alpha beta', 'Zeta alpha']
@@ -661,7 +662,8 @@ class TestBuildDatabase:
         ssu = tmp_path / 'ssu.fna'
         ssu.write_text(''.join(f'{h}\n{s}\n' for h, s in records))
         out = tmp_path / 'db'
-        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), merge_suffixes=True)
+        # merge_suffixes=True is now the default
+        build_gtdb_db.build_database(str(ssu), 'testdb', str(out))
         merged = pd.read_csv(out / 'merged_species.tsv', sep='\t', dtype=str, keep_default_na=False)
         assert list(merged['species']) == ['Gamma delta']
         assert list(merged['gtdb_species']) == ['Gamma delta;Gamma_B delta']
@@ -703,7 +705,7 @@ class TestBuildDatabase:
         ssu = tmp_path / 'ssu.fna'
         ssu.write_text(''.join(f'{h}\n{s}\n' for h, s in records))
         out = tmp_path / 'db'
-        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), cross_genus_rule=rule)
+        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), merge_suffixes=False, cross_genus_rule=rule)
 
         every = ['3:testdb:1', '2:testdb:2', '2:testdb:3', '1:testdb:4']
         headers = [h[1:] for h, _ in build_gtdb_db.fasta_records(str(out / 'species_taxid.fasta'))]

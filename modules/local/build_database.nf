@@ -69,7 +69,7 @@ process BUILD_GTDB_DB {
         --output-dir ${params.db_name} \\
         --min-length ${params.gtdb_min_length} \\
         --cross-genus-rule ${params.cross_genus_rule} \\
-        ${params.merge_gtdb_suffixes ? '--merge-gtdb-suffixes' : ''} \\
+        ${params.merge_gtdb_suffixes ? '--merge-gtdb-suffixes' : '--no-merge-gtdb-suffixes'} \\
         ${metadata_opt} ${copy_opt}
     python_versions.py "${task.process}" > versions.yml
     """

@@ -6,10 +6,10 @@ Works with any GTDB release that provides the SSU FASTA file (r214, r220, r226..
 The script reads the taxonomy directly from GTDB's FASTA headers, so no separate
 taxonomy file is required.
 
-Names are kept as GTDB writes them, clade suffixes included ('Listeria
-monocytogenes_B', 'Pseudomonas_E'): GTDB treats such species as distinct (F16,
-D4). --merge-gtdb-suffixes strips the suffixes, merging those species into one
-tax ID, and writes merged_species.tsv, which lists what was merged.
+By default (--merge-gtdb-suffixes), GTDB clade suffixes ('Listeria
+monocytogenes_B', 'Pseudomonas_E') are stripped, merging those species and
+genera into one tax ID and writing merged_species.tsv, which lists what was
+merged. --no-merge-gtdb-suffixes keeps names as GTDB writes them (F16, D4).
 
 Besides species_taxid.fasta and taxonomy.tsv, the output directory gets
 identical_16s.tsv (species of one genus that share an identical 16S, D24) and
@@ -147,7 +147,7 @@ fasta_records = identical_16s.fasta_records
 # ─── Main build function ──────────────────────────────────────────────────────
 
 def build_database(ssu_path: str, db_name: str, output_dir: str, min_length: int = 900,
-                   merge_suffixes: bool = False, cross_genus_rule: str = "keep",
+                   merge_suffixes: bool = True, cross_genus_rule: str = "keep",
                    gtdb_metadata=None, copy_number_table=None):
     """
     Build species_taxid.fasta and taxonomy.tsv from a GTDB SSU FASTA file.
@@ -287,12 +287,15 @@ def build_database(ssu_path: str, db_name: str, output_dir: str, min_length: int
     kept = [h[1:].split()[0] for h, _ in (fasta_records(fasta_out) if cross_genus_rule != "keep" else out_records)]
     n_written = len(kept)
 
+    merged_out = os.path.join(output_dir, "merged_species.tsv")
     if merge_suffixes:
         # GTDB species that still have a sequence in species_taxid.fasta, after the rule
         with_sequence = {sp for rec_id in kept for sp in gtdb_species_of[rec_id]}
         n_merged = write_merged_species(merged_sources, species_to_taxid,
-                                        os.path.join(output_dir, "merged_species.tsv"), with_sequence)
+                                        merged_out, with_sequence)
         print(f"  GTDB species merged by suffix stripping: {n_merged:,} names (merged_species.tsv)")
+    elif os.path.exists(merged_out):
+        os.remove(merged_out)
 
     print("\n" + "=" * 60)
     print("Database build complete!")
@@ -363,10 +366,15 @@ def main():
              "--min_length, which filters reads). [900]",
     )
     parser.add_argument(
-        "--merge-gtdb-suffixes", "--merge_gtdb_suffixes", action="store_true",
+        "--merge-gtdb-suffixes", "--merge_gtdb_suffixes",
+        action=argparse.BooleanOptionalAction, default=True,
         help="Strip GTDB clade suffixes ('Listeria monocytogenes_B' -> 'Listeria monocytogenes'), "
-             "merging the species and genera they separate, and write merged_species.tsv. "
-             "Off by default: names are kept as GTDB writes them.",
+             "merging the species and genera they separate, and write merged_species.tsv (default). "
+             "Pass --no-merge-gtdb-suffixes (or --no_merge_gtdb_suffixes) to keep names as GTDB writes them.",
+    )
+    parser.add_argument(
+        "--no_merge_gtdb_suffixes", dest="merge_gtdb_suffixes",
+        action="store_false", help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--cross-genus-rule", "--cross_genus_rule", choices=identical_16s.CROSS_GENUS_RULES, default="keep",

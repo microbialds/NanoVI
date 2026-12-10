@@ -4,6 +4,16 @@ All notable changes to the NanoVI pipeline will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `--merge_gtdb_suffixes` (`bin/build_gtdb_db.py --merge-gtdb-suffixes`) now defaults to `true`, stripping GTDB clade suffixes (`Listeria monocytogenes_B` → `Listeria monocytogenes`) and writing `merged_species.tsv` so default GTDB builds match the benchmarked 16S database and avoid splitting sibling clades across rows. Pass `--merge_gtdb_suffixes false` (or `--no-merge-gtdb-suffixes` / `--no_merge_gtdb_suffixes`) to keep GTDB's clade suffixes distinct.
+- `vi_database` base memory allocation raised from `2.GB` to `4.GB` in `conf/base.config`, and `create_nodes_dict` / `create_names_dict` now read only the required columns from NCBI `nodes.dmp` and `names.dmp` (`usecols`).
+
+### Fixed
+
+- Post-2024 NCBI `taxdump` support in `bin/taxonomy.py`: `lineage_dict_from_tid` maps NCBI's `"domain"` rank to the `superkingdom` column when `"superkingdom"` is absent, and `get_species_tid` recognizes `"domain"` and raises `ValueError` on root self-loops, cycles, or unmapped parent taxids instead of hanging indefinitely.
+- `bin/main.py build-database` validates canonical non-negative 64-bit integer `tax_id`s up front before creating the database directory, and `create_unique_seq_dict` normalizes reference sequences to uppercase (`record.seq.upper()`) during deduplication.
+
 ## [1.2.0] - 2026-11-23
 
 Every new option is off by default: with the defaults the tables are those of 1.1.1, apart from the version recorded in `software_versions.yml` and the order of the samples in the consolidated tables (F72), and `bam/` and `filtered/` are no longer written without `--keep_files` (F66). The run report uses a new image, `ghcr.io/microbialds/nanovi-report`; the Python image, `nanovi-python`, is built from the same files and package versions as 1.1.1, with only its version label changed.

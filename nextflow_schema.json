@@ -218,8 +218,8 @@
         },
         "merge_gtdb_suffixes": {
           "type": "boolean",
-          "default": false,
-          "description": "With gtdb_ssu: strip GTDB's clade suffixes (Listeria monocytogenes_B -> Listeria monocytogenes), merging the species and genera GTDB separates with them, and write merged_species.tsv"
+          "default": true,
+          "description": "With gtdb_ssu: strip GTDB's clade suffixes (Listeria monocytogenes_B -> Listeria monocytogenes), merging the species and genera GTDB separates with them, and write merged_species.tsv. Off (--merge_gtdb_suffixes false): keep names as GTDB writes them"
         },
         "gtdb_min_length": {
           "type": "integer",

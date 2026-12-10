@@ -15,11 +15,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'bin'))
 from taxonomy import (
     TAXONOMY_RANKS,
     collapse_rank,
+    create_names_dict,
+    create_nodes_dict,
+    create_unique_seq_dict,
     get_species_tid,
     freq_to_lineage_df,
     lineage_dict_from_tid,
     species_row_keys,
     unify_species_abundance,
+    validate_integer_tax_ids,
 )
 
 
@@ -48,6 +52,47 @@ class TestLineageDictFromTid:
         result = lineage_dict_from_tid('287', mock_nodes_dict, mock_names_dict)
         assert result[0] == '287'
 
+    def test_post2024_domain_rank_maps_to_superkingdom(self):
+        # Post-2024 NCBI nodes.dmp uses rank 'domain' instead of 'superkingdom' for Bacteria/Archaea
+        nodes = {
+            '1': ('1', 'no rank'),
+            '131567': ('1', 'no rank'),
+            '2': ('131567', 'domain'),
+            '1224': ('2', 'phylum'),
+            '1236': ('1224', 'class'),
+            '91347': ('1236', 'order'),
+            '543': ('91347', 'family'),
+            '561': ('543', 'genus'),
+            '562': ('561', 'species'),
+        }
+        names = {
+            '1': 'root',
+            '131567': 'cellular organisms',
+            '2': 'Bacteria',
+            '1224': 'Pseudomonadota',
+            '1236': 'Gammaproteobacteria',
+            '91347': 'Enterobacterales',
+            '543': 'Enterobacteriaceae',
+            '561': 'Escherichia',
+            '562': 'Escherichia coli',
+        }
+        result = lineage_dict_from_tid('562', nodes, names)
+        assert result == (
+            '562', 'Escherichia coli', 'Escherichia', 'Enterobacteriaceae',
+            'Enterobacterales', 'Gammaproteobacteria', 'Pseudomonadota', 'Bacteria',
+        )
+
+    def test_superkingdom_not_overwritten_by_domain_when_present(self):
+        nodes = {
+            '1': ('1', 'no rank'),
+            '2': ('1', 'domain'),
+            '3': ('2', 'superkingdom'),
+            '4': ('3', 'species'),
+        }
+        names = {'1': 'root', '2': 'Dom', '3': 'SuperK', '4': 'Alpha one'}
+        result = lineage_dict_from_tid('4', nodes, names)
+        assert result[-1] == 'SuperK'
+
 
 class TestGetSpeciesTid:
     def test_species_taxid_returns_itself(self, mock_nodes_dict):
@@ -61,6 +106,70 @@ class TestGetSpeciesTid:
     def test_unknown_taxid_raises_value_error(self, mock_nodes_dict):
         with pytest.raises(ValueError, match="not found"):
             get_species_tid('99999', mock_nodes_dict)
+
+    def test_root_self_loop_raises_instead_of_hanging(self, mock_nodes_dict):
+        with pytest.raises(ValueError, match="no recognized taxonomic rank"):
+            get_species_tid('1', mock_nodes_dict)
+
+    def test_cellular_organisms_above_domain_raises_instead_of_hanging(self):
+        nodes = {
+            '1': ('1', 'no rank'),
+            '131567': ('1', 'no rank'),
+            '2': ('131567', 'domain'),
+        }
+        with pytest.raises(ValueError, match="no recognized taxonomic rank"):
+            get_species_tid('131567', nodes)
+        assert get_species_tid('2', nodes) == '2'
+
+    def test_unmapped_parent_raises_value_error(self):
+        nodes = {'500': ('99999', 'strain')}
+        with pytest.raises(ValueError, match="not found"):
+            get_species_tid('500', nodes)
+
+    def test_cycle_in_nodes_raises_value_error(self):
+        nodes = {'10': ('20', 'no rank'), '20': ('10', 'clade')}
+        with pytest.raises(ValueError, match="no recognized taxonomic rank"):
+            get_species_tid('10', nodes)
+
+
+class TestNodesNamesAndUniqueSeqs:
+    def test_create_nodes_and_names_dict_read_full_13_col_ncbi_format(self, tmp_path):
+        nodes_dmp = tmp_path / 'nodes.dmp'
+        names_dmp = tmp_path / 'names.dmp'
+        extra = '\t|\t'.join([''] * 10)
+        nodes_dmp.write_text(
+            f'1\t|\t1\t|\tno rank\t|\t{extra}\t|\n'
+            f'2\t|\t1\t|\tdomain\t|\t{extra}\t|\n'
+            f'562\t|\t2\t|\tspecies\t|\t{extra}\t|\n'
+        )
+        names_dmp.write_text(
+            '1\t|\troot\t|\t\t|\tscientific name\t|\n'
+            '2\t|\tBacteria\t|\t\t|\tscientific name\t|\n'
+            '2\t|\teubacteria\t|\t\t|\tblast name\t|\n'
+            '562\t|\tEscherichia coli\t|\t\t|\tscientific name\t|\n'
+        )
+        nodes = create_nodes_dict(str(nodes_dmp))
+        names = create_names_dict(str(names_dmp))
+        assert nodes == {'1': ('1', 'no rank'), '2': ('1', 'domain'), '562': ('2', 'species')}
+        assert names == {'1': 'root', '2': 'Bacteria', '562': 'Escherichia coli'}
+
+    @pytest.mark.parametrize('bad', ['sp_001', '-1', '010', '12.5', '', ' 10'])
+    def test_validate_integer_tax_ids_rejects_non_canonical_integers(self, bad):
+        with pytest.raises(ValueError, match="Invalid tax_id"):
+            validate_integer_tax_ids([bad])
+
+    def test_validate_integer_tax_ids_accepts_canonical_integers(self):
+        validate_integer_tax_ids(['0', '1', '287', '123456789'])
+
+    def test_create_unique_seq_dict_normalizes_lowercase_and_revcomp(self, tmp_path):
+        fasta = tmp_path / 'in.fa'
+        # 'acgtgg' and 'ACGTGG' and revcomp('ACGTGG') = 'ccacgt' should all collapse into one uppercase key
+        fasta.write_text('>s1 first\nacgtgg\n>s2 second\nACGTGG\n>s3 third\nccacgt\n')
+        unique = create_unique_seq_dict(str(fasta), {'s1': '10', 's2': '10', 's3': '10'})
+        assert len(unique) == 1
+        seq_key = next(iter(unique))
+        assert str(seq_key) == 'ACGTGG'
+        assert len(unique[seq_key]['10']) == 3
 
 
 class TestUnifySpeciesAbundance:
