@@ -36,7 +36,7 @@ workflow ABUNDANCE {
         mm2_index = channel.value(db_index)
         index_versions = channel.empty()
     } else {
-        def index_name = "${fasta_file.baseName}.${fasta_md5}.${params.type}.k${params.kmer_size}${stub}"
+        def index_name = "${fasta_file.baseName}.${fasta_md5}.${params.type.replace(':', '-')}.k${params.kmer_size}${stub}"
         INDEX_DB(fasta_file, index_name)
         mm2_index = INDEX_DB.out.index
         index_versions = INDEX_DB.out.versions

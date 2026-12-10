@@ -4,10 +4,17 @@ All notable changes to the NanoVI pipeline will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `-profile apptainer` in `nextflow.config` (and Apptainer `.sif` resolution alongside Singularity in `conf/base.config`), plus `lr:hq` (ONT Q20+ / Dorado SUP) and `map-hifi` (PacBio HiFi) presets in `--type` (`nextflow_schema.json`; `lr:hq` cached `.mmi` files use `lr-hq`).
+- `bin/copy_numbers.py` (`--cell_abundance`) emits a `WARNING:` to stderr when species without a 16S copy number exceed 20% of the sample's assigned read-level abundance before renormalising the remaining taxa.
+- `THIRD_PARTY_LICENSES` (and `assets/report/static/THIRD_PARTY_LICENSES.txt` copied into `report/assets/`) now include attribution and license notices for `gene2dis/BugBuster` (`@ de57f34`, MIT), the bundled Inter v4.1 fonts (SIL OFL 1.1), and the bundled Vega / Vega-Lite / Vega-Embed / D3 libraries (BSD-3-Clause / ISC); `CITATION.cff` now records `version` and `date-released`.
+
 ### Changed
 
 - `--merge_gtdb_suffixes` (`bin/build_gtdb_db.py --merge-gtdb-suffixes`) now defaults to `true`, stripping GTDB clade suffixes (`Listeria monocytogenes_B` → `Listeria monocytogenes`) and writing `merged_species.tsv` so default GTDB builds match the benchmarked 16S database and avoid splitting sibling clades across rows. Pass `--merge_gtdb_suffixes false` (or `--no-merge-gtdb-suffixes` / `--no_merge_gtdb_suffixes`) to keep GTDB's clade suffixes distinct.
 - `vi_database` base memory allocation raised from `2.GB` to `4.GB` in `conf/base.config`, and `create_nodes_dict` / `create_names_dict` now read only the required columns from NCBI `nodes.dmp` and `names.dmp` (`usecols`).
+- `ALIGN_READS` passes `-t ${Math.max(1, task.cpus - 2)}` to `minimap2` so `minimap2` plus `samtools view -@ 2` stay within `task.cpus` on cgroup-capped HPC nodes; `slurm` and `sge` profiles explicitly disable `docker`, `conda`, and `apptainer`; and `conf/base.config` omits Linux-x86-only bioconda build hashes (`fastplong=0.7.0`, `minimap2=2.31`, `samtools=1.24`) for macOS arm64 / Linux aarch64 portability.
 
 ### Fixed
 
@@ -16,6 +23,7 @@ All notable changes to the NanoVI pipeline will be documented in this file.
 - `bin/likelihood.py` counts hard clips (`H`, CIGAR op 5) alongside soft clips (`S`, CIGAR op 4) in `get_align_stats` and `get_align_len`, preventing short hard-clipped supplementary alignments (`0x800`, e.g. `1300H200M` on chimeric reads) from evading clip penalties and outscoring full-length primary alignments.
 - `--estimator em` (`bin/em_estimator.py`, `bin/estimate_abundance.py`): added VB's `argmax` single-survivor fallback when all species fall below the adaptive `1/R` or `10/R` pruning threshold; replaced falsy dictionary checks with explicit `is not None` checks (and empty-set guards in `em_estimator.responsibilities`, `variational_inference_bayesian.py`, and `ambiguity_groups.py`) so `--min_abundance` is never silently bypassed when zero species reach the user floor; relaxed the outer-loop ELBO monotonicity check to `-1e-9 * max(1.0, abs(total_elbo))` for float64 stability; and computed EM `responsibilities` and `read_summary` consistently over the `reported` species set.
 - `bin/variational_inference_bayesian.py` guards `alpha_sum - alpha <= 0` when a single species survives (`S = 1`) with `credible_intervals=True`, returning `(1.0, 1.0)` rather than `(nan, nan)`.
+- Fixed inverted `--binomial_names` description in `nextflow_schema.json` (reads split among merged tax IDs are not counted in `shared_read_fraction`), documented R `phyloseq` placeholder-row pruning (`Below detection`, `Unassigned`) in `README.md` and `docs/output.md`, and added Docker Desktop memory and air-gapped `NXF_PLUGINS_DIR` troubleshooting notes to `README.md`.
 
 ## [1.2.0] - 2026-11-23
 

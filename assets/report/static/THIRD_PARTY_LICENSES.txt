@@ -1,0 +1,16 @@
+Third-party assets redistributed in NanoVI run reports (report/assets/)
+=======================================================================
+
+1. Inter Typeface (report/assets/fonts/Inter-*.woff2)
+   Source:    https://github.com/rsms/inter (v4.1)
+   Copyright: Copyright (c) 2020 The Inter Project Authors
+   License:   SIL Open Font License 1.1 (SPDX: OFL-1.1), Reserved Font Name "Inter"
+   Text:      https://openfontlicense.org/open-font-license-official-text/
+
+2. Vega / Vega-Lite / Vega-Embed Bundle (report/assets/vega-bundle.js, via vl-convert)
+   Source:    https://github.com/vega/vega, https://github.com/vega/vega-lite,
+              https://github.com/vega/vega-embed, https://github.com/vega/vl-convert
+   Copyright: Copyright (c) 2015-2026 University of Washington Interactive Data Lab;
+              bundled D3 modules Copyright (c) 2010-2024 Mike Bostock
+   License:   BSD 3-Clause License (SPDX: BSD-3-Clause) and ISC License (SPDX: ISC)
+   Text:      https://opensource.org/license/bsd-3-clause

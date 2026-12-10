@@ -58,6 +58,7 @@ LINEAGE_RANKS = ["species", "genus", "family", "order", "class", "phylum", "supe
 LEVELS = ["species"] + FILL_RANKS + ["none"]
 CELL_COLUMNS = ["species", "abundance", "read_abundance", "copy_number", "copy_number_level"]
 COMPLETE_GENOME = "Complete Genome"
+UNANNOTATED_WARN_THRESHOLD = 0.20
 
 
 def _open_text(path):
@@ -378,6 +379,14 @@ def write_cell_table(species_df, cells, path, below_detection_count, unassigned_
     for rank in TAXONOMY_RANKS[1:]:
         table[rank] = taxa.loc[keep, rank] if rank in taxa.columns else ""
     no_cn = float(left_out["abundance"].astype(float).sum())
+    excluded_unannotated = no_cn + partial
+    if excluded_unannotated > UNANNOTATED_WARN_THRESHOLD + 1e-12:
+        print(
+            f"WARNING: {path}: --cell_abundance excluded {excluded_unannotated:.1%} of assigned read-level "
+            f"abundance ({len(left_out)} species without a 16S copy number) before renormalising the "
+            f"remaining taxa to 100%.",
+            file=sys.stderr,
+        )
     in_rows = (f"; tax IDs without one in rows listed below: read-level abundance {partial:.6g}, left out of "
                f"their row's cell share and copy number" if partial > 1e-12 else "")
     with open(path, "w", encoding="utf8") as fh:
