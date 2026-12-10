@@ -133,14 +133,14 @@ def main():
         )
         freq_full, freq_thresh, _, below_detection_count, read_summary = result[:5]
 
-    reported = freq_thresh if freq_thresh else freq_full
+    reported = freq_thresh if freq_thresh is not None else freq_full
     if args.estimator == "em":
-        surviving = list(freq_full)
-        idx, logL = sparse_likelihood_from_csr(offsets, tax_ids, scores, np.array(surviving, dtype=np.int64))
-        resp = em_estimator.responsibilities(idx, logL, [freq_full[t] for t in surviving], surviving,
-                                             list(reported))
-        read_summary = em_estimator.read_summary(idx, logL, [freq_full[t] for t in surviving], surviving,
-                                                 list(reported), species_rows, resp=resp)
+        reported_ids_em = list(reported)
+        idx, logL = sparse_likelihood_from_csr(offsets, tax_ids, scores, np.array(reported_ids_em, dtype=np.int64))
+        resp = em_estimator.responsibilities(idx, logL, [reported[t] for t in reported_ids_em], reported_ids_em,
+                                             reported_ids_em)
+        read_summary = em_estimator.read_summary(idx, logL, [reported[t] for t in reported_ids_em], reported_ids_em,
+                                                 reported_ids_em, species_rows, resp=resp)
 
     if args.read_assignments or args.groups:
         if args.estimator == "em":
@@ -157,8 +157,7 @@ def main():
         "read_summary": read_summary,
     }
     if args.groups:
-        # Entries of species that are not reported (idx -1; EM's responsibilities cover every
-        # species that survived pruning) are left out, as for the read summary
+        # Entries of species that are not reported (idx -1) are left out, as for the read summary
         output["groups"] = ambiguity_groups(idx_reported, phi, reported_ids,
                                             tax_families(reported_ids, taxonomy_df), species_rows,
                                             args.group_min_shared)

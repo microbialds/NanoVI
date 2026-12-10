@@ -452,9 +452,24 @@ class TestBayesianViIterations:
     def test_all_species_below_threshold_keeps_the_most_abundant(self):
         # One read split evenly over three species: each has 1/3 < 1/n = 1
         lp = {'r1': ([1, 2, 3], [-1.0, -1.0, -1.1])}
-        freq_full, _, _, _ = vb.bayesian_vi_iterations(lp, [1, 2, 3])
+        freq_full, _, ci, _ = vb.bayesian_vi_iterations(lp, [1, 2, 3], credible_intervals=True)
         assert list(freq_full) in ([1], [2])
-        assert freq_full[list(freq_full)[0]] == pytest.approx(1.0)
+        survivor = list(freq_full)[0]
+        assert freq_full[survivor] == pytest.approx(1.0)
+        # P-M4: S = 1 credible interval is (1.0, 1.0), not (nan, nan)
+        assert ci == {survivor: (1.0, 1.0)}
+
+    def test_min_abundance_dropping_all_species_returns_empty_dict(self):
+        # When no species in freq_full meets abundance_threshold (e.g. library call with threshold > 1.0),
+        # freq_thresholded must be {} (never None, which would silently fall back to freq_full).
+        lp = {f'r{i}': ([1, 2, 3], [-1.0, -1.0, -1.1]) for i in range(30)}
+        freq_full, freq_thresh, _, below, summary = vb.bayesian_vi_iterations(
+            lp, [1, 2, 3], abundance_threshold=1.05, posterior_summary=True
+        )
+        assert len(freq_full) == 1
+        assert freq_thresh == {}
+        assert below == 30
+        assert summary == {}
 
     def test_reads_of_pruned_species_are_not_counted_as_assigned(self, tmp_path):
         # F06: the wrapper returns the reads whose species were all pruned, and

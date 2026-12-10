@@ -69,7 +69,7 @@ that uses it gets no score.
 
 **Score of an alignment.** For alignment $a$ of read $r$, with operation counts
 $n_o(a)$ and aligned length $L(a) = n_M(a) + n_I(a) + n_D(a) + n_S(a)$ (M, I, D and S
-CIGAR operations),
+CIGAR operations, with hard clips H on supplementary alignments counted alongside S),
 
 $$
 \ell(a) = \frac{L_{\max}(r)}{L(a)} \sum_{o} n_o(a) \, \ln p_o ,
@@ -207,8 +207,8 @@ $$
 
 the share of the species' expected reads that it splits with another reported species
 (`shared_read_fraction` = $f_s$).
-With `--estimator em` the responsibilities are EM's final $\phi_{rs}$ over the species
-that survived pruning, so the column means the same. It is computed per row of the
+With `--estimator em` the responsibilities are EM's final $\phi_{rs}$ over the reported
+species, so the column means the same. It is computed per row of the
 table: when a row sums several tax IDs (`--binomial_names`, or a repeated name), $\tilde\phi$
 in the indicator is the read's share on the whole row, so reads split only among those
 tax IDs are not shared (RUN_VI reads the rows from `taxonomy.tsv`).

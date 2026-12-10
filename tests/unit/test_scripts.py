@@ -395,9 +395,9 @@ def write_taxonomy(tmp_path, names=SPECIES_NAMES):
 
 @pytest.mark.parametrize('estimator', ['vb', 'em'])
 def test_read_assignments_add_up_to_each_read_and_to_expected_reads(tmp_path, estimator):
-    # With a 2 % floor species 4 (5 of 1,000 reads) is not reported: VB prunes it before
-    # its last fit, so its reads go wholly below detection; EM refits without it, and its
-    # responsibilities (from the fit before) leave part of some reads below detection
+    # With a 2 % floor species 4 (5 of 1,000 reads) is not reported: both VB and EM
+    # compute their final responsibilities over the reported species set, so reads
+    # without a reported candidate go wholly (1.0) to Below detection
     write_taxonomy(tmp_path)
     per_read = synthetic_reads({1: 700, 2: 250, 3: 45, 4: 5}, seed=3)
     npz = write_named_npz(tmp_path / 's.npz', per_read, unassigned=['u1', 'u2'])
@@ -424,12 +424,32 @@ def test_read_assignments_add_up_to_each_read_and_to_expected_reads(tmp_path, es
     # A read with no responsibility on a reported species is wholly Below detection, as in the table
     below = every[every['species'] == 'Below detection']['probability']
     assert (below == 1.0).sum() == data['below_detection_count'] > 0
-    if estimator == 'em':
-        assert ((below > 0) & (below < 1)).any()
-    else:
-        # Apart from rounding (1 - Σφ ≈ 1e-16, never listed at the default threshold)
-        assert set(below[below > 1e-12]) == {1.0}
+    # Apart from rounding (1 - Σφ ≈ 1e-16, never listed at the default threshold)
+    assert set(below[below > 1e-12]) == {1.0}
     assert 'Beta four' not in set(every['species'])
+
+
+@pytest.mark.parametrize('estimator', ['vb', 'em'])
+def test_estimate_abundance_min_abundance_dropping_all_species_never_bypasses_floor(tmp_path, estimator):
+    # P-C3: 3 species at ~1/3 each with --min-abundance 0.6 -> all species must be filtered out
+    # (for VB, pruning keeps the single argmax survivor at 1.0 >= 0.6; for EM, freq_full has 3 species
+    # at 1/3 each and the --min-abundance 0.6 cut leaves {}, which must NOT fall back to freq_full!)
+    write_taxonomy(tmp_path)
+    per_read = {f'a{i}': ([1], [-1.0]) for i in range(20)}
+    per_read.update({f'b{i}': ([2], [-1.0]) for i in range(20)})
+    per_read.update({f'c{i}': ([3], [-1.0]) for i in range(20)})
+    npz = write_named_npz(tmp_path / 's.npz', per_read, unassigned=['u1'])
+    data, assignments = estimate_with_assignments(
+        tmp_path, npz, f'floor_{estimator}', '--estimator', estimator,
+        '--min-abundance', '0.6', '--taxonomy', 'taxonomy.tsv', '--groups',
+    )
+    assert all(v >= 0.6 for v in data['abundance'].values())
+    if estimator == 'em':
+        assert data['abundance'] == {}
+        assert data['below_detection_count'] == 60
+        assert data['read_summary'] == {}
+        assert data['groups'] == []
+        assert set(assignments['species']) == {'Below detection', 'Unassigned'}
 
 
 @pytest.mark.parametrize('estimator', ['vb', 'em'])
