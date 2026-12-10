@@ -664,9 +664,13 @@ def bayesian_vi(
 
     intervals = None
     if credible_intervals:
-        # 95% intervals from the exact Beta marginals: π_s | α ~ Beta(α_s, α_sum - α_s)
+        # 95% intervals from the exact Beta marginals: π_s | α ~ Beta(α_s, α_sum - α_s);
+        # when S = 1 (α_sum - α_s <= 0), the single surviving species has point interval (1.0, 1.0)
         from scipy.stats import beta as beta_dist
-        lower, upper = beta_dist.ppf([[0.025], [0.975]], alpha, alpha_sum - alpha)
+        rest = alpha_sum - alpha
+        lower, upper = beta_dist.ppf([[0.025], [0.975]], alpha, np.where(rest > 0, rest, 1.0))
+        lower = np.where(rest > 0, lower, 1.0)
+        upper = np.where(rest > 0, upper, 1.0)
         intervals = {sid: (float(lower[i]), float(upper[i])) for i, sid in enumerate(current_species)}
 
     # Renormalize (should already sum to 1, but ensures consistency)
@@ -682,10 +686,11 @@ def bayesian_vi(
         }
         if len(freq_thresh_dict) < len(freq_full):
             total_t = sum(freq_thresh_dict.values())
-            if total_t > 0:
-                freq_thresholded = {
-                    k: v / total_t for k, v in freq_thresh_dict.items()
-                }
+            freq_thresholded = (
+                {k: v / total_t for k, v in freq_thresh_dict.items()}
+                if total_t > 0
+                else {}
+            )
 
     # Reads with a score whose responsibility is all on species that are not
     # reported: every species they align to was pruned, or dropped by the

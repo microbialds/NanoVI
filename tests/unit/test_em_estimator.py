@@ -15,6 +15,7 @@ import numpy as np
 
 from em_estimator import (
     read_summary,
+    responsibilities,
     update_q_distribution,
     maximize_elbo,
     variational_inference,
@@ -175,6 +176,64 @@ class TestVariationalInferenceIterations:
             simple_log_p_rgs, db_ids=[1, 2], lli_thresh=1e-3, input_threshold=0.001
         )
         assert below == 0
+
+    def test_all_species_below_pruning_threshold_keeps_single_argmax_survivor(self):
+        # 1,200 reads spread across 300 species (4 reads each, except species 77 with 5 reads):
+        # every species is below 10/1201 (~0.0083), so EM keeps species 77 instead of pruning to {}
+        log_p = {}
+        for s in range(1, 301):
+            n = 5 if s == 77 else 4
+            for j in range(n):
+                log_p[f'r_{s}_{j}'] = ([s], [-1.0])
+        freq_full, freq_thresh, below = variational_inference_iterations(
+            log_p, db_ids=list(range(1, 301)), lli_thresh=1e-4, input_threshold=0.001
+        )
+        assert freq_full == {77: pytest.approx(1.0)}
+        assert freq_thresh is None
+        assert below == len(log_p) - 5
+
+    def test_min_abundance_above_all_species_returns_empty_dict_not_fallback(self):
+        # 3 species at ~1/3 each, input_threshold=0.5 -> freq_set_thresh must be {}, never None/fallback
+        log_p = {f'a{i}': ([1], [-1.0]) for i in range(10)}
+        log_p.update({f'b{i}': ([2], [-1.0]) for i in range(10)})
+        log_p.update({f'c{i}': ([3], [-1.0]) for i in range(10)})
+        freq_full, freq_thresh, below = variational_inference_iterations(
+            log_p, db_ids=[1, 2, 3], lli_thresh=1e-4, input_threshold=0.5
+        )
+        assert set(freq_full) == {1, 2, 3}
+        assert freq_thresh == {}
+        assert below == 30
+        # Empty species set in responsibilities / read_summary does not crash with IndexError
+        idx = np.zeros((30, 1), dtype=np.int32)
+        logL = np.full((30, 1), -np.inf, dtype=np.float64)
+        idx_rep, phi = responsibilities(idx, logL, [], [], [])
+        assert np.all(idx_rep == -1) and np.all(phi == 0.0)
+        assert read_summary(idx, logL, [], [], [], resp=(idx_rep, phi)) == {}
+
+    def test_float64_elbo_jitter_tolerated_while_large_drop_raises(self, monkeypatch):
+        import em_estimator
+        calls = {'n': 0}
+        real_update = em_estimator.update_q_distribution
+
+        def jittered_update(lp, freq):
+            q, _ = real_update(lp, freq)
+            calls['n'] += 1
+            # Outer check calls update_q_distribution on iterations 1 and 2 after inner loop
+            # Give a tiny -1e-11 float64 jitter on the second outer evaluation
+            return q, -10000.0 if calls['n'] <= 21 else -10000.0 - 1e-11
+
+        log_p = {'r1': ([1, 2], [-1.0, -2.0]), 'r2': ([2, 1], [-1.0, -2.0])}
+        # Force two outer iterations by returning distinct inner steps first
+        outer_elbos = iter([-10000.0, -9999.0, -9999.0 - 1e-11])
+        monkeypatch.setattr(em_estimator, 'variational_inference', lambda lp, f: (dict(f), -1.0))
+        monkeypatch.setattr(em_estimator, 'update_q_distribution', lambda lp, f: ({}, next(outer_elbos)))
+        freq_full, _, _ = variational_inference_iterations(log_p, [1, 2], lli_thresh=1e-4, input_threshold=0.001)
+        assert set(freq_full) == {1, 2}
+
+        bad_elbos = iter([-10000.0, -10005.0])
+        monkeypatch.setattr(em_estimator, 'update_q_distribution', lambda lp, f: ({}, next(bad_elbos)))
+        with pytest.raises(ValueError, match="ELBO decreased"):
+            variational_inference_iterations(log_p, [1, 2], lli_thresh=1e-4, input_threshold=0.001)
 
 
 class TestEmAgainstBayesianVi:

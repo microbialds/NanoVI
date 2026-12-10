@@ -18,7 +18,7 @@ import math
 import numpy as np
 from sys import stdout
 
-from variational_inference_bayesian import posterior_read_summary, row_groups
+from variational_inference_bayesian import ELBO_DECREASE_TOLERANCE, posterior_read_summary, row_groups
 
 
 def variational_inference(log_p_rgs, freq, max_iterations=20, tolerance=5e-4):
@@ -105,10 +105,11 @@ def responsibilities(idx, logL, freq, species_ids, reported_ids):
 
     Returns (idx_reported, phi): phi over the columns of idx (species_ids, with
     frequencies freq), each read's row summing to 1 (0 for a read none of whose
-    species survived pruning), and each entry's column among reported_ids, -1
-    for padding and for species that are not reported (the per-read
-    assignments, F55).
+    species survived), and each entry's column among reported_ids, -1 for
+    padding and for species that are not reported (the per-read assignments, F55).
     """
+    if len(species_ids) == 0:
+        return np.full(idx.shape, -1, dtype=np.int64), np.zeros(logL.shape, dtype=np.float64)
     finite = np.isfinite(logL)
     with np.errstate(divide="ignore"):
         log_w = np.log(np.asarray(freq, dtype=np.float64))
@@ -127,11 +128,13 @@ def variational_inference_iterations(log_p_rgs, db_ids, lli_thresh, input_thresh
     """EM with pruning, as in Emu.
 
     Returns (freq_full, freq_set_thresh, below_detection_count): the frequencies
-    after pruning species below 1/R (10/R above 1,000 reads); the frequencies
-    refitted on the species at or above input_threshold, or None when that
-    threshold is not above the pruning one; and the number of reads whose
-    species are all missing from the reported set (the second if given, else
-    the first), which are reported as 'Below detection' (F06).
+    after pruning species below 1/R (10/R above 1,000 reads), keeping the single
+    most abundant species if all fall below that adaptive threshold; the
+    frequencies refitted on the species at or above input_threshold ({} when
+    none reach input_threshold), or None when input_threshold is not above the
+    pruning threshold; and the number of reads whose species are all missing
+    from the reported set (the second if not None, else the first), which are
+    reported as 'Below detection' (F06).
     """
     n_db = len(db_ids)
     n_reads = len(log_p_rgs)
@@ -152,20 +155,23 @@ def variational_inference_iterations(log_p_rgs, db_ids, lli_thresh, input_thresh
         _, new_elbo = update_q_distribution(log_p_rgs, freq)
         elbo_diff = new_elbo - total_elbo
         total_elbo = new_elbo
-        if elbo_diff < 0:
+        if elbo_diff < -ELBO_DECREASE_TOLERANCE * max(1.0, abs(total_elbo)):
             raise ValueError(
                 f"ELBO decreased by {elbo_diff:.6f} from prior iteration, "
                 "indicating numerical instability. Check input data quality."
             )
         if elbo_diff < lli_thresh:
             stdout.write(f"Number of VI iterations: {counter}\n")
-            freq = {k: v for k, v in freq.items() if v >= freq_thresh}
-            freq_full, _ = variational_inference(log_p_rgs, freq)
+            pruned = {k: v for k, v in freq.items() if v >= freq_thresh}
+            if not pruned and freq:
+                best = max(freq, key=freq.get)
+                pruned = {best: freq[best]}
+            freq_full, _ = variational_inference(log_p_rgs, pruned)
             freq_set_thresh = None
             if freq_thresh < input_threshold:
-                freq = {k: v for k, v in freq_full.items() if v >= input_threshold}
-                freq_set_thresh, _ = variational_inference(log_p_rgs, freq)
-            reported = freq_set_thresh if freq_set_thresh else freq_full
+                above = {k: v for k, v in freq_full.items() if v >= input_threshold}
+                freq_set_thresh = variational_inference(log_p_rgs, above)[0] if above else {}
+            reported = freq_set_thresh if freq_set_thresh is not None else freq_full
             below_detection_count = count_below_detection(log_p_rgs, reported)
             stdout.write(f"Reads below detection (all their species pruned): {below_detection_count}\n")
             return freq_full, freq_set_thresh, below_detection_count

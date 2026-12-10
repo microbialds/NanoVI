@@ -168,6 +168,32 @@ class TestLogProbRgsDict:
         assert log_p_rgs['r2'][1] == pytest.approx([self.score([2, 0, 1], 102, 102, log_p)])
         assert assigned == 1 and unassigned == 1
 
+    @pytest.mark.parametrize('mode,suffix', [('w', 'sam'), ('wb', 'bam')])
+    def test_hard_clipped_supplementary_alignment_receives_full_clip_penalty(self, tmp_path, mode, suffix):
+        # P-C2: without minimap2 -Y, supplementary (0x800) alignments use hard clips (H, op 5).
+        # A chimeric 200 bp supplementary hit (1300H200M, NM=2) must count 1300 clipped bases and
+        # align_len=1500, scoring identically to 1300S200M and far below the 1500M (NM=30) primary hit.
+        sam = write_sam(tmp_path / f'chimera.{suffix}', [
+            ('r_helper', PRIMARY, REFS[0], '5S1490M3I2D', 10),   # ensures I, D, S, X all > 0 in primary profile
+            ('r_chimera', PRIMARY, REFS[0], '1500M', 30),        # full-length primary on species 1 (30 mismatches)
+            ('r_chimera', SUPPLEMENTARY, REFS[1], '1300H200M', 2),  # hard-clipped supplementary on species 2
+            ('r_soft', PRIMARY, REFS[0], '1500M', 30),
+            ('r_soft', SECONDARY, REFS[1], '1300S200M', 2),      # equivalent soft-clipped secondary alignment
+        ], mode=mode)
+        log_probs, zero_locs, longest = get_cigar_op_log_probabilities(sam)
+        assert zero_locs == []
+        # Supplementary 1300H200M is excluded from the primary error profile (I=3, D=2, S=5, X=5+30+30=65)
+        assert log_probs == pytest.approx(log_shares([3, 2, 5, 65]))
+        assert longest['r_chimera'] == 1500
+
+        log_p_rgs, unassigned, assigned = score_reads(sam)
+        assert assigned == 3 and unassigned == 0
+        chimera_scores = dict(zip(*log_p_rgs['r_chimera']))
+        soft_scores = dict(zip(*log_p_rgs['r_soft']))
+        # 1300H200M scores identically to 1300S200M and loses massively to the 1500M primary hit
+        assert chimera_scores[2] == pytest.approx(soft_scores[2])
+        assert chimera_scores[1] > chimera_scores[2] + 1000.0
+
 
 # ─── score_reads and read_likelihood.py: one pass (F24) ─────────────────────
 

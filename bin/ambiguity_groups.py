@@ -159,6 +159,8 @@ def ambiguity_groups(idx, phi, reported_ids, families, row_keys=None, min_shared
     "max_shared" (the largest f between two of its rows; None for a group of one
     row). Expected reads and α are in the JSON's read summary.
     """
+    if not reported_ids:
+        return []
     row_of_column, n_rows = table_rows(reported_ids, row_keys)
     share, total = row_shares(idx, phi, row_of_column, n_rows)
     expected, shared = pairwise_shared(idx, phi, row_of_column, n_rows, shares=(share, total))

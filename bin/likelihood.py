@@ -29,13 +29,15 @@ from sys import stdout
 from read_scores import read_scores_to_arrays
 
 CIGAR_OPS = [1, 2, 4, 10]
-CIGAR_OPS_ALL = [0, 1, 2, 4]
+CIGAR_OPS_ALL = [0, 1, 2, 4, 5]
 
 def get_align_stats(alignment, cigar_stats=None):
     if cigar_stats is None:
         cigar_stats = alignment.get_cigar_stats()[0]
     n_mismatch = cigar_stats[10] - cigar_stats[1] - cigar_stats[2]
-    return [cigar_stats[1], cigar_stats[2], cigar_stats[4], n_mismatch]
+    # Supplementary alignments (0x800) without minimap2 -Y encode clipped ends as hard clips (H, op 5)
+    n_clip = cigar_stats[4] + cigar_stats[5]
+    return [cigar_stats[1], cigar_stats[2], n_clip, n_mismatch]
 
 def get_align_len(alignment, cigar_stats=None):
     if cigar_stats is None:
@@ -47,7 +49,7 @@ class AlignmentRecords:
 
     Per alignment, in file order: the read (an index into names), the
     reference (an index into ref_names, -1 when unmapped), the aligned length
-    (M + I + D + S), the counts of I, D, S and mismatches, and whether it is a
+    (M + I + D + S + H), the counts of I, D, S+H clips and mismatches, and whether it is a
     primary mapped alignment. Integers are kept in array.array, about 60 bytes
     per alignment, so the alignments are not held as pysam objects.
     """

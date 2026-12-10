@@ -13,6 +13,9 @@ All notable changes to the NanoVI pipeline will be documented in this file.
 
 - Post-2024 NCBI `taxdump` support in `bin/taxonomy.py`: `lineage_dict_from_tid` maps NCBI's `"domain"` rank to the `superkingdom` column when `"superkingdom"` is absent, and `get_species_tid` recognizes `"domain"` and raises `ValueError` on root self-loops, cycles, or unmapped parent taxids instead of hanging indefinitely.
 - `bin/main.py build-database` validates canonical non-negative 64-bit integer `tax_id`s up front before creating the database directory, and `create_unique_seq_dict` normalizes reference sequences to uppercase (`record.seq.upper()`) during deduplication.
+- `bin/likelihood.py` counts hard clips (`H`, CIGAR op 5) alongside soft clips (`S`, CIGAR op 4) in `get_align_stats` and `get_align_len`, preventing short hard-clipped supplementary alignments (`0x800`, e.g. `1300H200M` on chimeric reads) from evading clip penalties and outscoring full-length primary alignments.
+- `--estimator em` (`bin/em_estimator.py`, `bin/estimate_abundance.py`): added VB's `argmax` single-survivor fallback when all species fall below the adaptive `1/R` or `10/R` pruning threshold; replaced falsy dictionary checks with explicit `is not None` checks (and empty-set guards in `em_estimator.responsibilities`, `variational_inference_bayesian.py`, and `ambiguity_groups.py`) so `--min_abundance` is never silently bypassed when zero species reach the user floor; relaxed the outer-loop ELBO monotonicity check to `-1e-9 * max(1.0, abs(total_elbo))` for float64 stability; and computed EM `responsibilities` and `read_summary` consistently over the `reported` species set.
+- `bin/variational_inference_bayesian.py` guards `alpha_sum - alpha <= 0` when a single species survives (`S = 1`) with `credible_intervals=True`, returning `(1.0, 1.0)` rather than `(nan, nan)`.
 
 ## [1.2.0] - 2026-11-23
 
