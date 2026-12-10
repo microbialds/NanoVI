@@ -87,7 +87,9 @@
           "description": "Minimap2 sequencing type preset",
           "enum": [
             "map-ont",
+            "lr:hq",
             "map-pb",
+            "map-hifi",
             "sr"
           ]
         },
@@ -126,7 +128,7 @@
         "binomial_names": {
           "type": "boolean",
           "default": false,
-          "description": "Cut species names in the output tables to genus and epithet ('Candidatus' names keep three words) and sum the species that then share a name (their shared_read_fraction also counts the reads split among them). Off: names as in the database's taxonomy.tsv"
+          "description": "Cut species names in the output tables to genus and epithet ('Candidatus' names keep three words) and sum the species that then share a name (their shared_read_fraction counts only the reads split with species of other rows, not reads split among the merged tax IDs). Off: names as in the database's taxonomy.tsv"
         }
       }
     },

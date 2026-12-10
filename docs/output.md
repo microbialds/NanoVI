@@ -206,7 +206,8 @@ in `copy_numbers.tsv` (which the run report names), and what it leaves out. The 
 detection` and `Unassigned` reads have no species and so no copy number, and a species row
 none of whose tax IDs has a copy number in `copy_numbers.tsv` has none either; they are
 left out, and the second line gives their reads and the read-level abundance of those
-species. The shares are therefore of the cells of the species listed.
+species (when unannotated species exceed 20% of the sample's assigned read-level abundance,
+`WRITE_OUTPUT` also prints a `WARNING:` to stderr). The shares are therefore of the cells of the species listed.
 
 | Column | Meaning |
 |---|---|
@@ -274,6 +275,17 @@ columns are left out.
 
 e2e fixture: `sample_metadata.tsv` reads `e2e_mock  1.0  6  600  30`.
 
+When importing into R's `phyloseq`, pass `check.names = FALSE` (to preserve sample IDs with `-` or leading digits) and prune the two placeholder rows (`Below detection`, `Unassigned`) so richness estimators, CLR/ANCOM-BC2, and count-based relative-abundance transforms operate only on reported species:
+
+```r
+library(phyloseq)
+otu  <- as.matrix(read.delim("consolidated_output/otu_table_abundance.tsv", row.names = 1, check.names = FALSE))
+tax  <- as.matrix(read.delim("consolidated_output/tax_table.tsv", row.names = 1, check.names = FALSE))
+meta <- read.delim("consolidated_output/sample_metadata.tsv", row.names = 1, check.names = FALSE)
+ps   <- phyloseq(otu_table(otu, taxa_are_rows = TRUE), tax_table(tax), sample_data(meta))
+ps   <- prune_taxa(!taxa_names(ps) %in% c("Below detection", "Unassigned"), ps)
+```
+
 ### Other abundance outputs
 
 | Path | Content |
@@ -281,7 +293,7 @@ e2e fixture: `sample_metadata.tsv` reads `e2e_mock  1.0  6  600  30`.
 | `qc/fastplong/<sample>_report.html.gz`, `.json.gz` | fastplong's reports (gzipped): reads, bases, length and quality distributions before and after filtering. `summary.after_filtering.total_reads` in the JSON is the number of reads the pipeline goes on with |
 | `filtered/<sample>_filtered.fastq.gz` | With `--keep_files`: the reads that passed the length filter (and `--min_quality`, when set) |
 | `bam/<sample>_vi_alignments.bam` | With `--keep_files`: minimap2's alignments, unsorted: per read the primary, up to `--N` secondary and any supplementary alignments, unmapped reads included |
-| `index_cache/<fasta stem>.<md5>.<type>.k<k>.minimap2-<version>.mmi` | The minimap2 index built with `-x <type> -k <kmer_size>`, and its `.versions.yml`. A later run with the same database, settings and minimap2 version reuses it. Not built with `--db_index`. A `-stub-run` adds `.stub` to the name |
+| `index_cache/<fasta stem>.<md5>.<type>.k<k>.minimap2-<version>.mmi` | The minimap2 index built with `-x <type> -k <kmer_size>`, and its `.versions.yml` (`:` in `lr:hq` becomes `lr-hq` in the file name). A later run with the same database, settings and minimap2 version reuses it. Not built with `--db_index`. A `-stub-run` adds `.stub` to the name |
 | `index_cache/...identical_16s-<md5>.tsv` | The identical-16S table built for a database without one, and its `.versions.yml` (above) |
 | `index_cache/md5_cache.tsv` | The MD5 of the database FASTA (and of `taxonomy.tsv` when the identical-16S table is built), with each file's path, size, modification time in milliseconds and, for a local file, inode and status-change time: a later launch reads the MD5 from here instead of the file while those match (a file replaced in place, even with its size and date kept, gets a new inode or status-change time). Deleting it only makes the next launch read the files again |
 | `pipeline_info/timeline.html`, `report.html`, `trace.txt` | Nextflow's timeline, report and trace; the trace also records each task's requested `cpus`, `memory` and `time` |
@@ -299,7 +311,7 @@ report/
 ├── groups.html, cell.html, reads.html     (with --ambiguity_groups, --cell_abundance, --read_assignments)
 ├── nanovi_report.pdf                      (not written when Typst fails: the run warns)
 ├── figures/<figure>[_<part>].svg, .pdf, .png, .csv
-├── assets/                                (Inter, the Vega libraries, the style sheet and table script)
+├── assets/                                (Inter, the Vega libraries, THIRD_PARTY_LICENSES.txt, the style sheet and table script)
 └── versions.yml                           (the report's own software)
 ```
 

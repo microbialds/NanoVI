@@ -272,6 +272,7 @@ def test_cell_table_divides_by_copy_number_and_leaves_out_what_has_none(tmp_path
                  [cn_row(1, 'Alpha one', 10.0), cn_row(2, 'Beta one', 2.5, 'genus'), cn_row(3, 'Gamma one', None, 'none')])
     result = run_table(tmp_path)
     assert result.returncode == 0, result.stderr
+    assert 'WARNING:' not in result.stderr
     comments, cell = read_cell(tmp_path / 's_cell.tsv')
     assert comments[0].startswith('# Cell-level abundance')
     assert comments[1] == ('# Not included: Below detection (5 reads) and Unassigned (7 reads), '
@@ -378,6 +379,7 @@ def test_a_sample_with_no_species_gets_an_empty_cell_table(tmp_path):
                  below=0, unassigned=12)
     result = run_table(tmp_path)
     assert result.returncode == 0, result.stderr
+    assert 'WARNING:' not in result.stderr
     comments, cell = read_cell(tmp_path / 's_cell.tsv')
     assert len(cell) == 0 and list(cell.columns)[:5] == copy_numbers.CELL_COLUMNS
     assert 'Unassigned (12 reads)' in comments[1]
@@ -525,3 +527,24 @@ def test_only_the_samples_tax_ids_are_read(tmp_path):
     assert read_copy_numbers(path, {'1'}) == {'1': ('A a', 3.0, 'species')}
     with pytest.raises(ValueError, match='line 3: level'):
         read_copy_numbers(path)
+
+
+def test_cell_table_warns_when_unannotated_read_abundance_exceeds_twenty_percent(tmp_path):
+    taxonomy = [tax_row(1, 'Alpha one A', 'Alpha', 'F1'), tax_row(2, 'Alpha one B', 'Alpha', 'F1'),
+                tax_row(3, 'Gamma one', 'Gamma', 'F2')]
+    # 35% whole unannotated species (> 20%): warns on stderr
+    write_inputs(tmp_path, {'1': 0.65, '3': 0.35}, taxonomy,
+                 [cn_row(1, 'Alpha one A', 4.0), cn_row(2, 'Alpha one B', None, 'none'),
+                  cn_row(3, 'Gamma one', None, 'none')])
+    result = run_table(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert 'WARNING:' in result.stderr and '35.0%' in result.stderr
+    assert '1 species without a 16S copy number' in result.stderr
+
+    # 10% whole unannotated species + 15% unannotated tax ID inside a --binomial-names row = 25% (> 20%)
+    write_inputs(tmp_path, {'1': 0.75, '2': 0.15, '3': 0.10}, taxonomy,
+                 [cn_row(1, 'Alpha one A', 4.0), cn_row(2, 'Alpha one B', None, 'none'),
+                  cn_row(3, 'Gamma one', None, 'none')])
+    result = run_table(tmp_path, '--binomial-names')
+    assert result.returncode == 0, result.stderr
+    assert 'WARNING:' in result.stderr and '25.0%' in result.stderr

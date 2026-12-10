@@ -59,6 +59,7 @@ def test_site_has_a_page_per_section_and_every_figure_file(rendered):
         for ext in ('svg', 'pdf', 'png', 'csv'):
             assert (out / 'figures' / f'{key}.{ext}').stat().st_size > 0, (key, ext)
     assert not (out / 'figures' / 'heatmap_species.svg').exists()  # three samples: no heatmap
+    assert (out / 'assets' / 'THIRD_PARTY_LICENSES.txt').stat().st_size > 0
 
 
 def test_no_page_requests_the_network(rendered):

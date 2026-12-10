@@ -15,13 +15,14 @@ process ALIGN_READS {
     // fails, the task exits with its status, not samtools': a memory kill (137) must
     // reach the retry in conf/base.config even if samtools then fails on the cut-off SAM.
     // When samtools fails first, minimap2 gets SIGPIPE (141) and samtools' status is kept.
-    // samtools compresses with two extra threads so that it keeps up with minimap2
+    // Two of task.cpus go to samtools view -@ 2 and the rest (at least 1) to minimap2 -t,
+    // so peak thread use stays within task.cpus on cgroup-capped HPC nodes
     script:
     """
     echo "Aligning ${sample_id} with minimap2..."
 
     minimap2 -ax ${params.type} \\
-             -t ${task.cpus} \\
+             -t ${Math.max(1, task.cpus - 2)} \\
              -N ${params.N} \\
              -p 0.9 \\
              -K ${params.K} \\

@@ -1344,6 +1344,49 @@ nextflow_pipeline {
         }
     }
 
+    test("--type lr:hq and map-hifi pass schema validation and write colon-free cached index names") {
+        tag "stub"
+        options "-profile test -stub-run --type lr:hq"
+
+        when {
+            params {
+                input        = "${projectDir}/tests/test_data/stub_reads"
+                output_dir   = "${outputDir}"
+                db           = "${projectDir}/tests/test_data/mock_db"
+                taxonomy_tsv = "${projectDir}/tests/test_data/mock_db/taxonomy.tsv"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def indexes = file("${outputDir}/index_cache").listFiles().findAll { it.name.endsWith('.mmi') }
+            assert indexes.size() == 1
+            assert indexes[0].name.contains('.lr-hq.k21.stub.minimap2-')
+            assert !indexes[0].name.contains(':')
+        }
+    }
+
+    test("--type map-hifi passes schema validation in stub mode") {
+        tag "stub"
+        options "-profile test -stub-run --type map-hifi"
+
+        when {
+            params {
+                input        = "${projectDir}/tests/test_data/stub_reads"
+                output_dir   = "${outputDir}"
+                db           = "${projectDir}/tests/test_data/mock_db"
+                taxonomy_tsv = "${projectDir}/tests/test_data/mock_db/taxonomy.tsv"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def indexes = file("${outputDir}/index_cache").listFiles().findAll { it.name.endsWith('.mmi') }
+            assert indexes.size() == 1
+            assert indexes[0].name.contains('.map-hifi.k21.stub.minimap2-')
+        }
+    }
+
     // End-to-end test: runs fastplong, minimap2 and every Python step on the
     // e2e fixture (11 real 16S sequences, 600 simulated ONT-like reads in known
     // proportions plus 30 non-16S reads). See tests/test_data/e2e/README.md.

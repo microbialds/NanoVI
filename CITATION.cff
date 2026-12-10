@@ -12,6 +12,8 @@ authors:
     given-names: Juan A.
     email: juan@ugalde.bio
 repository-code: "https://github.com/microbialds/NanoVI"
+version: "1.2.0"
+date-released: "2026-11-23"
 license: MIT
 keywords:
   - 16S rRNA

@@ -1,9 +1,9 @@
 Third-party licenses
 ====================
 
-NanoVI includes code adapted from the software listed below. Each component's
-license applies to the portions derived from it; the rest of NanoVI is under
-the license in LICENSE.
+NanoVI includes code adapted from and assets redistributed from the third-party
+components listed below. Each component's license applies to the portions or
+assets derived from it; the rest of NanoVI is under the MIT License in LICENSE.
 
 -------------------------------------------------------------------------------
 Emu
@@ -38,3 +38,49 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+-------------------------------------------------------------------------------
+BugBuster
+-------------------------------------------------------------------------------
+
+Source:    https://github.com/gene2dis/BugBuster (commit de57f34)
+Copyright: Copyright (c) 2024-2026 Microbial Data Science Lab, Facultad de
+           Ingeniería, Universidad del Desarrollo, and the BugBuster
+           contributors.
+License:   MIT License (same terms as LICENSE and the MIT text above).
+Used in:   bin/report_model.py, bin/figure_style.py, bin/report_render.py,
+           bin/report_interactive.py, bin/generate_phyloseq_tables.py,
+           assets/report/typst/lib.typ, assets/report/static/site.css,
+           tests/check_workflow_diagram.sh.
+
+-------------------------------------------------------------------------------
+Inter Typeface
+-------------------------------------------------------------------------------
+
+Source:    https://github.com/rsms/inter (version 4.1, via conda-forge font-inter)
+Copyright: Copyright (c) 2020 The Inter Project Authors.
+License:   SIL Open Font License, Version 1.1 (SPDX: OFL-1.1), with Reserved
+           Font Name "Inter". Full license text:
+           https://openfontlicense.org/open-font-license-official-text/
+Used in:   Embedded WOFF2 subsets in docs/images/nanovi_overview.svg and
+           docs/images/nanovi_workflow.svg; static TTF/WOFF2 faces embedded in
+           report/nanovi_report.pdf, report/figures/*.{svg,pdf}, and copied to
+           report/assets/fonts/Inter-*.woff2 when --report is enabled.
+
+-------------------------------------------------------------------------------
+Vega, Vega-Lite, Vega-Embed, and Bundled Runtime Dependencies (vl-convert)
+-------------------------------------------------------------------------------
+
+Source:    https://github.com/vega/vega
+           https://github.com/vega/vega-lite
+           https://github.com/vega/vega-embed
+           https://github.com/vega/vl-convert (version 1.9.0)
+Copyright: Copyright (c) 2015-2026, University of Washington Interactive Data
+           Lab. Bundled D3 modules: Copyright (c) 2010-2024 Mike Bostock.
+License:   BSD 3-Clause License (SPDX: BSD-3-Clause) for Vega, Vega-Lite,
+           Vega-Embed, and vl-convert; ISC / BSD 3-Clause License for bundled
+           D3 utilities. Full license texts:
+           https://opensource.org/license/bsd-3-clause
+           https://opensource.org/license/isc-license-txt
+Used in:   Written to report/assets/vega-bundle.js by bin/report_render.py when
+           --report generates offline interactive HTML charts.
