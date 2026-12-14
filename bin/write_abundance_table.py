@@ -3,31 +3,27 @@
 
 Joins the abundances from estimate_abundance.py with taxonomy.tsv and writes
 <prefix>.tsv: one row per species name (cut to genus and epithet with
---binomial-names, 'Candidatus' names kept whole), then the 'Below detection' and 'Unassigned'
-rows, with an estimated_counts column when --counts is given, the
-identical_16s_species column when --identical-16s is given (the species of the
-same genus that share an identical 16S with each species, from the database's
-identical_16s.tsv; empty when the file is ''), shared_read_fraction (from the
-read summary of estimate_abundance.py; D27), and with --credible-intervals the
-ci_lower and ci_upper columns (sampling intervals of the Bayesian VI's
-mean-field posterior, which ignore how shared reads are split; D7, D27).
-With --groups-output it also writes <prefix>.tsv of the ambiguity groups that
-estimate_abundance.py --groups put into the JSON (ambiguity_groups.py, F57, D39).
-With --copy-numbers (the database's copy_numbers.tsv) and --cell-output it writes
-<prefix>.tsv of cell-level abundances, each row's abundance divided by its 16S copy
-number and renormalised (copy_numbers.py, F58, D40), and adds the groups' cell
-abundance and copy number to the group table. The species table never changes.
+--binomial-names, 'Candidatus' names kept whole), then the 'Below detection' and
+'Unassigned' rows, with an estimated_counts column when --counts is given,
+identical_16s_species when --identical-16s is given (congeneric species sharing
+an identical 16S allele; empty when the file is ''), cross_genus_identical_species
+when --cross-genus-identical is given (species in other genera sharing an
+identical 16S allele; empty when the file is ''), shared_read_fraction, and with
+--credible-intervals the ci_lower and ci_upper columns.
 """
 import argparse
 import json
 import sys
+from collections import defaultdict
 
 import pandas as pd
 
 from ambiguity_groups import write_groups_table
 from copy_numbers import (read_copy_numbers_and_sources, row_cells, tax_id_copy_numbers,
                           write_cell_table)
-from taxonomy import IDENTICAL_COLUMN, freq_to_lineage_df, table_row_of_ids
+from identical_16s import strip_gtdb_suffixes
+from taxonomy import (CROSS_GENUS_IDENTICAL_COLUMN, IDENTICAL_COLUMN,
+                      freq_to_lineage_df, table_row_of_ids)
 
 
 def read_identical(path):
@@ -39,11 +35,46 @@ def read_identical(path):
     except pd.errors.EmptyDataError:
         df = pd.DataFrame()
     if not {"tax_id", IDENTICAL_COLUMN} <= set(df.columns):
-        # An empty or truncated table must not fail every sample: the column stays empty
         print(f"Warning: {path} has no tax_id and {IDENTICAL_COLUMN} columns; "
               f"the {IDENTICAL_COLUMN} column is left empty", file=sys.stderr)
         return {}
     return dict(zip(df["tax_id"], df[IDENTICAL_COLUMN]))
+
+
+def read_cross_genus_identical(path, taxonomy_df):
+    """tax_id -> species in other genera sharing an identical 16S, from cross_genus_identical.tsv."""
+    if not path:
+        return {}
+    try:
+        df = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+    except pd.errors.EmptyDataError:
+        df = pd.DataFrame()
+    if df.empty and len(df.columns) == 0:
+        return {}
+    if {"tax_id", CROSS_GENUS_IDENTICAL_COLUMN} <= set(df.columns) and "tax_ids" not in df.columns:
+        return dict(zip(df["tax_id"], df[CROSS_GENUS_IDENTICAL_COLUMN]))
+    if "tax_ids" not in df.columns:
+        print(f"Warning: {path} has no tax_ids column; "
+              f"the {CROSS_GENUS_IDENTICAL_COLUMN} column is left empty", file=sys.stderr)
+        return {}
+    if df.empty:
+        return {}
+
+    dedup_tax = taxonomy_df[~taxonomy_df.index.astype(str).duplicated()]
+    tax_info = {}
+    for tid, row in dedup_tax.iterrows():
+        sp = str(row.get("species", "") or "").strip() if pd.notna(row.get("species")) else ""
+        gen = str(row.get("genus", "") or "").strip() if pd.notna(row.get("genus")) else ""
+        if sp and gen:
+            tax_info[str(tid)] = (sp, strip_gtdb_suffixes(gen))
+
+    partners = defaultdict(set)
+    for raw_tids in df["tax_ids"]:
+        tids = [t.strip() for t in str(raw_tids).split(";") if t.strip()]
+        valid = [(t, *tax_info[t]) for t in tids if t in tax_info]
+        for t, _, gen_t in valid:
+            partners[t].update(sp_u for _, sp_u, gen_u in valid if gen_u != gen_t)
+    return {t: "; ".join(sorted(names)) for t, names in partners.items() if names}
 
 
 def main():
@@ -63,6 +94,9 @@ def main():
     parser.add_argument("--identical-16s", metavar="FILE",
                         help="identical_16s.tsv of the database: add the identical_16s_species column "
                              "('' writes the column empty)")
+    parser.add_argument("--cross-genus-identical", "--cross_genus_identical", metavar="FILE",
+                        help="cross_genus_identical.tsv of the database: add the cross_genus_identical_species "
+                             "column ('' writes the column empty)")
     parser.add_argument("--groups-output", metavar="PREFIX",
                         help="also write the ambiguity groups to PREFIX.tsv (<sample>_groups; needs abundances "
                              "from estimate_abundance.py --groups)")
@@ -107,12 +141,15 @@ def main():
         intervals=args.credible_intervals,
         identical=read_identical(args.identical_16s) if args.identical_16s is not None else None,
         binomial=args.binomial_names,
+        cross_genus_identical=(
+            read_cross_genus_identical(args.cross_genus_identical, taxonomy_df)
+            if args.cross_genus_identical is not None else None
+        ),
     )
     cells = row_of_id = None
     if args.cell_output:
         copy_numbers, sources = read_copy_numbers_and_sources(args.copy_numbers, set(map(str, freq)))
         cn_of_id = tax_id_copy_numbers(freq, copy_numbers, taxonomy_df)
-        # The species table row of every tax ID, as the group table finds it
         row_of_id = table_row_of_ids(freq, species_df, taxonomy_df, args.binomial_names)
         cells = row_cells(freq, row_of_id, cn_of_id)
         out_file = f"{args.cell_output}.tsv"

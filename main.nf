@@ -53,6 +53,9 @@ params {
     gtdb_metadata: String?
     merge_gtdb_suffixes: Boolean
     gtdb_min_length: Integer
+    gtdb_max_length: Integer
+    draft_weight: Float
+    export_species_fasta: Boolean
     sequences: String?
     seq2tax: String?
     ncbi_taxonomy: String?
@@ -113,11 +116,18 @@ workflow {
         if (!db_dir.exists())
             error "Database directory not found: ${params.db}"
 
-        // With --db_index the prebuilt index replaces the FASTA (F26)
+        // Prefer alleles.fasta + allele_species_weights.tsv when present; fall back to legacy species_taxid.fasta
         def db_index = params.db_index ? file(params.db_index) : null
-        def fasta_file = file("${params.db}/species_taxid.fasta")
+        def alleles_fasta = file("${params.db}/alleles.fasta")
+        def weights_candidate = file("${params.db}/allele_species_weights.tsv")
+        def legacy_fasta = file("${params.db}/species_taxid.fasta")
+        if (alleles_fasta.exists() && !weights_candidate.exists() && !legacy_fasta.exists())
+            error "Database ${params.db} contains alleles.fasta without allele_species_weights.tsv"
+        def use_allele_graph = alleles_fasta.exists() && weights_candidate.exists()
+        def fasta_file = use_allele_graph ? alleles_fasta : legacy_fasta
+        def allele_weights = use_allele_graph || (db_index && weights_candidate.exists()) ? weights_candidate : null
         if (!db_index && !fasta_file.exists())
-            error "Reference FASTA not found: ${params.db}/species_taxid.fasta"
+            error "Reference FASTA not found: ${params.db}/alleles.fasta (or ${params.db}/species_taxid.fasta)"
 
         def taxonomy_tsv = params.taxonomy_tsv ?: "${params.db}/taxonomy.tsv"
         def tax_file = file(taxonomy_tsv)
@@ -169,10 +179,13 @@ workflow {
             )
         }
 
-        // The database's identical-16S table (D24) matches its own taxonomy.tsv; with
-        // another --taxonomy_tsv it is rebuilt from the FASTA
+        // The database's identical-16S tables match its own taxonomy.tsv; with another
+        // --taxonomy_tsv they are rebuilt from the FASTA / allele_species_weights.tsv
+        def same_db_tax = tax_file == file("${params.db}/taxonomy.tsv")
         def identical_file = file("${params.db}/identical_16s.tsv")
-        def identical_16s = identical_file.exists() && tax_file == file("${params.db}/taxonomy.tsv") ? identical_file : null
+        def identical_16s = identical_file.exists() && same_db_tax ? identical_file : null
+        def cross_genus_file = file("${params.db}/cross_genus_identical.tsv")
+        def cross_genus_16s = cross_genus_file.exists() && same_db_tax ? cross_genus_file : null
 
         // The database's 16S copy numbers (F58, D40), only with --cell_abundance
         def copy_numbers = null
@@ -199,12 +212,12 @@ workflow {
         ['gtdb_ssu', 'gtdb_metadata'].findAll { params[it] }.each {
             log.warn "--${it} is a build-database option and is ignored by --cmd abundance"
         }
-        // These have defaults, so only a changed value is warned about (F74 d)
-        changedFromDefault(['merge_gtdb_suffixes', 'gtdb_min_length', 'cross_genus_rule']).each {
+        // These have defaults, so only a changed value is warned about
+        changedFromDefault(['merge_gtdb_suffixes', 'gtdb_min_length', 'gtdb_max_length', 'draft_weight', 'export_species_fasta', 'cross_genus_rule']).each {
             log.warn "--${it} is a build-database option and is ignored by --cmd abundance"
         }
 
-        ABUNDANCE(input_reads, fasta_file, tax_file, db_index, identical_16s, copy_numbers)
+        ABUNDANCE(input_reads, fasta_file, tax_file, db_index, identical_16s, cross_genus_16s, copy_numbers, allele_weights)
         versions = ABUNDANCE.out.versions
 
         // The run report (F60, D42) reads what the run publishes, collected here and
@@ -232,6 +245,8 @@ workflow {
             error "--gtdb_ssu builds the database from a GTDB SSU file; leave out " + other.collect { "--${it}" }.join(', ')
         if (params.gtdb_metadata && params.copy_numbers)
             error "For build-database provide at most one of --gtdb_metadata or --copy_numbers"
+        if (params.gtdb_min_length > params.gtdb_max_length)
+            error "gtdb_min_length (${params.gtdb_min_length}) must be at most gtdb_max_length (${params.gtdb_max_length})"
         // --gtdb_metadata: comma-separated files or globs; a comma inside {} belongs to the glob
         def metadata = []
         params.gtdb_metadata?.split(/,(?![^{]*\})/)*.trim()?.findAll()?.each { entry ->
@@ -259,7 +274,7 @@ workflow {
     else if (params.cmd == 'build-database') {
         // BUILD_DB does not read --merge_gtdb_suffixes or --gtdb_min_length, so a changed value is refused too
         def gtdb_only = ['gtdb_metadata'].findAll { params[it] } +
-            changedFromDefault(['merge_gtdb_suffixes', 'gtdb_min_length'])
+            changedFromDefault(['merge_gtdb_suffixes', 'gtdb_min_length', 'gtdb_max_length', 'draft_weight', 'export_species_fasta'])
         if (gtdb_only)
             error gtdb_only.collect { "--${it}" }.join(' and ') + " needs --gtdb_ssu (a GTDB SSU file)"
         if (!params.sequences || !params.seq2tax)

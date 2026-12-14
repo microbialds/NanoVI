@@ -44,8 +44,10 @@ BELOW_DETECTION_LABEL = "Below detection"
 POSTERIOR_COLUMNS = ["alpha", "expected_reads", "shared_reads"]
 SHARED_COLUMN = "shared_read_fraction"
 INTERVAL_COLUMNS = ["ci_lower", "ci_upper"]
-# Species of the same genus that share an identical 16S with the row's species (D24)
+# Species of the same genus that share an identical 16S with the row's species
 IDENTICAL_COLUMN = "identical_16s_species"
+# Species of other genera that share an identical 16S with the row's species
+CROSS_GENUS_IDENTICAL_COLUMN = "cross_genus_identical_species"
 
 def natural_key(text):
     """V2 before V10: digits compare as numbers (the run report's and the consolidated tables' sample order).
@@ -312,10 +314,11 @@ def species_row_columns(df, binomial=False):
         is_placeholder = (df['species'].isin([UNASSIGNED_LABEL, BELOW_DETECTION_LABEL])
                           | df['species'].str.startswith(UNKNOWN_TAXID_LABEL + " "))
         df['species'] = df['species'].where(is_placeholder, df['species'].map(binomial_name))
-        if IDENTICAL_COLUMN in df.columns:
-            # The sharing species are named the same way, so a row's own strains drop out below
-            df[IDENTICAL_COLUMN] = ["; ".join(binomial_name(n) for n in v.split("; ") if n)
-                                    for v in df[IDENTICAL_COLUMN]]
+        for ident_col in (IDENTICAL_COLUMN, CROSS_GENUS_IDENTICAL_COLUMN):
+            if ident_col in df.columns:
+                # The sharing species are named the same way, so a row's own strains drop out below
+                df[ident_col] = ["; ".join(binomial_name(n) for n in v.split("; ") if n)
+                                 for v in df[ident_col]]
     return df, group_columns
 
 
@@ -362,16 +365,18 @@ def unify_species_abundance(df, binomial=False):
     # Summed with abundance: the posterior quantities behind the interval columns
     summed = ['abundance'] + [c for c in POSTERIOR_COLUMNS if c in df.columns]
     agg = {c: 'sum' for c in summed}
-    if IDENTICAL_COLUMN in df.columns:
-        # The union over the row's tax IDs
-        agg[IDENTICAL_COLUMN] = lambda names: "; ".join(sorted({n for v in names for n in v.split("; ") if n}))
+    for ident_col in (IDENTICAL_COLUMN, CROSS_GENUS_IDENTICAL_COLUMN):
+        if ident_col in df.columns:
+            # The union over the row's tax IDs
+            agg[ident_col] = lambda names: "; ".join(sorted({n for v in names for n in v.split("; ") if n}))
     df_grouped = df.groupby(group_columns, as_index=False, sort=True).agg(agg)
-    if IDENTICAL_COLUMN in df_grouped.columns:
-        # A species never lists itself (names cut by binomial can meet, as can strains of one species)
-        df_grouped[IDENTICAL_COLUMN] = [
-            "; ".join(n for n in names.split("; ") if n and n != sp)
-            for sp, names in zip(df_grouped['species'], df_grouped[IDENTICAL_COLUMN])
-        ]
+    for ident_col in (IDENTICAL_COLUMN, CROSS_GENUS_IDENTICAL_COLUMN):
+        if ident_col in df_grouped.columns:
+            # A species never lists itself (names cut by binomial can meet, as can strains of one species)
+            df_grouped[ident_col] = [
+                "; ".join(n for n in names.split("; ") if n and n != sp)
+                for sp, names in zip(df_grouped['species'], df_grouped[ident_col])
+            ]
     return df_grouped
 
 def largest_remainder(weights, total):
@@ -444,7 +449,7 @@ def label_lineages(results_df, taxonomy_df, warn=True):
 
 def freq_to_lineage_df(freq, tsv_output_path, taxonomy_df, assigned_count, unassigned_count, counts=False,
                        below_detection_count=0, posterior=None, identical=None, binomial=False,
-                       intervals=False):
+                       intervals=False, cross_genus_identical=None):
     """
     Convert frequency dict (taxid -> freq) to a DataFrame, unify taxonomy, and write to .tsv.
     freq: dict { tax_id: freq_val }
@@ -493,6 +498,10 @@ def freq_to_lineage_df(freq, tsv_output_path, taxonomy_df, assigned_count, unass
         identical = {str(k): v for k, v in identical.items()}
         results_df[IDENTICAL_COLUMN] = [identical.get(tid, "") for tid in results_df.index]
 
+    if cross_genus_identical is not None:
+        cross_genus_identical = {str(k): v for k, v in cross_genus_identical.items()}
+        results_df[CROSS_GENUS_IDENTICAL_COLUMN] = [cross_genus_identical.get(tid, "") for tid in results_df.index]
+
     results_df = label_lineages(results_df, taxonomy_df)
     results_df = unify_species_abundance(results_df, binomial)
     # Below detection, then Unassigned, go last
@@ -529,6 +538,8 @@ def freq_to_lineage_df(freq, tsv_output_path, taxonomy_df, assigned_count, unass
         column_order.append("estimated_counts")
     if identical is not None:
         column_order.append(IDENTICAL_COLUMN)
+    if cross_genus_identical is not None:
+        column_order.append(CROSS_GENUS_IDENTICAL_COLUMN)
     if posterior is not None:
         column_order.append(SHARED_COLUMN)
         if intervals:

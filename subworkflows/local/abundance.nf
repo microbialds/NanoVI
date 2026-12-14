@@ -12,12 +12,14 @@ include { GENERATE_PHYLOSEQ_TABLES }  from '../../modules/local/generate_phylose
 workflow ABUNDANCE {
 
     take:
-    input_reads     // channel: tuple(sample_id, fastq)
-    fasta_file      // path: reference FASTA (not used when db_index is given)
-    taxonomy_tsv    // path: taxonomy TSV
-    db_index        // path: prebuilt minimap2 index (--db_index), or null to build it
-    identical_16s   // path: the database's identical_16s.tsv, or null to build it from the FASTA
-    copy_numbers    // path: the database's copy_numbers.tsv with --cell_abundance, or null (F58)
+    input_reads      // channel: tuple(sample_id, fastq)
+    fasta_file       // path: reference FASTA (alleles.fasta or legacy species_taxid.fasta)
+    taxonomy_tsv     // path: taxonomy TSV
+    db_index         // path: prebuilt minimap2 index (--db_index), or null to build it
+    identical_16s    // path: the database's identical_16s.tsv, or null to build it
+    cross_genus_16s  // path: the database's cross_genus_identical.tsv, or null
+    copy_numbers     // path: the database's copy_numbers.tsv with --cell_abundance, or null
+    allele_weights   // path: the database's allele_species_weights.tsv, or null (legacy DB)
 
     main:
     // Step 1: Filter reads by length
@@ -47,27 +49,29 @@ workflow ABUNDANCE {
     // either, the identical_16s_species column is left empty
     if (identical_16s) {
         identical_table = channel.value(identical_16s)
+        cross_genus_table = channel.value(cross_genus_16s ?: [])
         identical_versions = channel.empty()
     } else if (fasta_md5) {
-        // Named after the FASTA, the taxonomy and the script that groups them, so a
-        // changed grouping rule builds a new table instead of reusing a cached one
         def script_md5 = md5Prefix(file("${projectDir}/bin/identical_16s.py"))
-        def table_name = "${fasta_file.baseName}.${fasta_md5}.${cachedMd5Prefix(taxonomy_tsv, cache_dir)}.identical_16s-${script_md5}${stub}"
-        IDENTICAL_16S(fasta_file, taxonomy_tsv, table_name)
+        def weights_tag = allele_weights ? ".${cachedMd5Prefix(allele_weights, cache_dir)}" : ''
+        def table_name = "${fasta_file.baseName}.${fasta_md5}.${cachedMd5Prefix(taxonomy_tsv, cache_dir)}${weights_tag}.identical_16s-${script_md5}${stub}"
+        IDENTICAL_16S(fasta_file, taxonomy_tsv, allele_weights ?: [], table_name)
         identical_table = IDENTICAL_16S.out.table
+        cross_genus_table = IDENTICAL_16S.out.cross_genus
         identical_versions = IDENTICAL_16S.out.versions
     } else {
-        log.warn "No identical_16s.tsv in --db and no species_taxid.fasta to build it from: " +
-            "the identical_16s_species column is left empty"
+        log.warn "No identical_16s.tsv in --db and no reference FASTA to build it from: " +
+            "the identical_16s_species and cross_genus_identical_species columns are left empty"
         identical_table = channel.value([])
+        cross_genus_table = channel.value([])
         identical_versions = channel.empty()
     }
 
     // Step 3: Align reads against reference
     bam_file = ALIGN_READS(named_reads, mm2_index).bam
 
-    // Step 4: Error profile and per-read scores, from one pass over the alignments (F24)
-    LIKELIHOOD(bam_file)
+    // Step 4: Error profile and per-read scores, from one pass over the alignments
+    LIKELIHOOD(bam_file, allele_weights ? channel.value(allele_weights) : channel.value([]))
 
     // A sample with no read aligned to the database (a blank, or every read filtered
     // out) gets a table with only the Below detection and Unassigned rows (F45)
@@ -85,7 +89,13 @@ workflow ABUNDANCE {
 
     // Step 6: Join abundance with the read counts and write final output
     vi_with_counts = freq_output.join(LIKELIHOOD.out.counts)
-    WRITE_OUTPUT(vi_with_counts, taxonomy_tsv, identical_table, copy_numbers ? channel.value(copy_numbers) : channel.value([]))
+    WRITE_OUTPUT(
+        vi_with_counts,
+        taxonomy_tsv,
+        identical_table,
+        cross_genus_table,
+        copy_numbers ? channel.value(copy_numbers) : channel.value([])
+    )
 
     // Step 7: Consolidate per-sample outputs into phyloseq-compatible tables
     collected_tsvs = WRITE_OUTPUT.out.result_tsv.collect()

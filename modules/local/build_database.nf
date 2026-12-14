@@ -64,12 +64,15 @@ process BUILD_GTDB_DB {
     def copy_opt     = copy_table ? "--copy-numbers ${copy_table}" : ''
     """
     build_gtdb_db.py \\
-        --ssu        ${ssu} \\
-        --db-name    ${params.db_name} \\
-        --output-dir ${params.db_name} \\
-        --min-length ${params.gtdb_min_length} \\
+        --ssu          ${ssu} \\
+        --db-name      ${params.db_name} \\
+        --output-dir   ${params.db_name} \\
+        --min-length   ${params.gtdb_min_length} \\
+        --max-length   ${params.gtdb_max_length} \\
+        --draft-weight ${params.draft_weight} \\
         --cross-genus-rule ${params.cross_genus_rule} \\
         ${params.merge_gtdb_suffixes ? '--merge-gtdb-suffixes' : '--no-merge-gtdb-suffixes'} \\
+        ${params.export_species_fasta ? '--export-species-fasta' : ''} \\
         ${metadata_opt} ${copy_opt}
     python_versions.py "${task.process}" > versions.yml
     """
@@ -77,8 +80,10 @@ process BUILD_GTDB_DB {
     stub:
     """
     mkdir -p ${params.db_name}
-    touch ${params.db_name}/species_taxid.fasta ${params.db_name}/taxonomy.tsv
+    touch ${params.db_name}/alleles.fasta ${params.db_name}/allele_species_weights.tsv
+    touch ${params.db_name}/taxonomy.tsv ${params.db_name}/db_build_stats.tsv
     touch ${params.db_name}/identical_16s.tsv ${params.db_name}/cross_genus_identical.tsv
+    ${params.export_species_fasta ? "touch ${params.db_name}/species_taxid.fasta" : ''}
     ${metadata || copy_table ? "touch ${params.db_name}/copy_numbers.tsv" : ''}
     ${params.merge_gtdb_suffixes ? "touch ${params.db_name}/merged_species.tsv" : ''}
     if [ "${params.cross_genus_rule}" != keep ]; then

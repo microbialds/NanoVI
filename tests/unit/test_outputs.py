@@ -611,12 +611,16 @@ class TestBuildDatabase:
         assert list(tax['genus']) == ['Alpha_A', 'Zeta']
         assert list(tax['tax_id']) == ['1', '2']
 
-        headers = [h for h, _ in build_gtdb_db.fasta_records(str(out / 'species_taxid.fasta'))]
-        assert headers == ['>2:testdb:1', '>1:testdb:2']
+        headers = [h for h, _ in build_gtdb_db.fasta_records(str(out / 'alleles.fasta'))]
+        assert headers == ['>allele_1', '>allele_2']
+        assert not (out / 'species_taxid.fasta').exists()
+        weights = pd.read_csv(out / 'allele_species_weights.tsv', sep='\t', dtype=str)
+        assert list(weights['tax_id']) == ['2', '1']
         assert not (out / 'merged_species.tsv').exists()
-        # Identical-16S reports (D23, D24); the two species share no sequence
+        # Identical-16S reports; the two species share no sequence
         assert (out / 'identical_16s.tsv').read_text().startswith('tax_id\tspecies\tgenus\tgroup')
         assert (out / 'cross_genus_identical.tsv').exists()
+        assert (out / 'db_build_stats.tsv').exists()
 
     def test_merge_gtdb_suffixes_merges_and_reports(self, tmp_path):
         # Two GTDB species become 'Alpha beta' (from genera Alpha and Alpha_A, in
@@ -639,7 +643,10 @@ class TestBuildDatabase:
         assert list(tax['species']) == ['Alpha beta', 'Zeta alpha']
         # The lineage of the first GTDB species seen is kept
         assert list(tax['family']) == ['F1', 'F3']
-        # g3's sequence duplicates g1's within the merged species
+        # g3's sequence duplicates g1's within the merged species; exported species_taxid.fasta has 3 records
+        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), export_species_fasta=True)
+        allele_headers = [h for h, _ in build_gtdb_db.fasta_records(str(out / 'alleles.fasta'))]
+        assert allele_headers == ['>allele_1', '>allele_2', '>allele_3']
         headers = [h for h, _ in build_gtdb_db.fasta_records(str(out / 'species_taxid.fasta'))]
         assert headers == ['>1:testdb:1', '>1:testdb:2', '>2:testdb:3']
 
@@ -687,13 +694,13 @@ class TestBuildDatabase:
         merged = pd.read_csv(out / 'merged_species.tsv', sep='\t', dtype=str, keep_default_na=False)
         assert list(merged['species']) == merged_names
 
-    @pytest.mark.parametrize('rule,removed,emptied', [
-        # Genus Alpha has two entries carrying seq_a, Zeta one entry that stands for three genomes
-        ('best-genus', ['3:testdb:1'], ['Zeta alpha']),
-        ('most-copies', ['2:testdb:2', '1:testdb:4'], ['Alpha gamma']),
-        ('remove', ['3:testdb:1', '2:testdb:2', '1:testdb:4'], ['Alpha gamma', 'Zeta alpha']),
+    @pytest.mark.parametrize('rule,removed,emptied,kept_sp_headers', [
+        # Genus Alpha has two entries carrying seq_a (allele_1), Zeta one entry that stands for three genomes
+        ('best-genus', ['3:allele_1'], ['Zeta alpha'], ['2:testdb:2', '2:testdb:3', '1:testdb:4']),
+        ('most-copies', ['2:allele_1', '1:allele_1'], ['Alpha gamma'], ['3:testdb:1', '2:testdb:3']),
+        ('remove', ['3:allele_1', '2:allele_1', '1:allele_1'], ['Alpha gamma', 'Zeta alpha'], ['2:testdb:3']),
     ])
-    def test_cross_genus_rule(self, tmp_path, rule, removed, emptied):
+    def test_cross_genus_rule(self, tmp_path, rule, removed, emptied, kept_sp_headers):
         lin = 'd__Bacteria;p__P;c__C;o__O;f__F{g};g__{g};s__{s}'
         seq_a, seq_b = 'ACGT' * 300, 'TTGCA' * 240
         records = [(f'>g{i}~c{i} {lin.format(g="Zeta", s="Zeta alpha")} [ssu_len=1200]', seq_a) for i in (1, 2, 3)]
@@ -705,11 +712,11 @@ class TestBuildDatabase:
         ssu = tmp_path / 'ssu.fna'
         ssu.write_text(''.join(f'{h}\n{s}\n' for h, s in records))
         out = tmp_path / 'db'
-        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), merge_suffixes=False, cross_genus_rule=rule)
+        build_gtdb_db.build_database(str(ssu), 'testdb', str(out), merge_suffixes=False, cross_genus_rule=rule,
+                                     export_species_fasta=True)
 
-        every = ['3:testdb:1', '2:testdb:2', '2:testdb:3', '1:testdb:4']
         headers = [h[1:] for h, _ in build_gtdb_db.fasta_records(str(out / 'species_taxid.fasta'))]
-        assert headers == [h for h in every if h not in removed]
+        assert headers == kept_sp_headers
         report = pd.read_csv(out / 'cross_genus_removed.tsv', sep='\t', dtype=str, keep_default_na=False)
         assert list(report['sequence_id']) == removed
         assert set(report['rule']) == {rule}
@@ -761,6 +768,95 @@ class TestNcbiTaxonomyOrder:
         rows = pd.read_csv(tmp_path / 'taxonomy0.tsv', sep='\t', dtype=str)
         assert list(rows['tax_id']) == ['99', '287', '1001']
         assert list(rows['species']) == ['Pseudomonas fluorescens', 'Pseudomonas aeruginosa', 'Pseudomonas putida']
+
+
+class TestCrossGenusIdenticalColumn:
+    """Verify cross_genus_identical_species alongside identical_16s_species in write_abundance_table.py."""
+
+    def test_write_abundance_table_adds_cross_genus_identical_species(self, tmp_path):
+        import json
+        import subprocess
+        import sys
+        from .test_scripts import BIN
+
+        (tmp_path / 'abundance.json').write_text(json.dumps({
+            'abundance': {'1': 0.5, '2': 0.3, '3': 0.2},
+            'below_detection_count': 0,
+            'read_summary': {
+                '1': {'expected_reads': 50.0, 'shared_reads': 10.0},
+                '2': {'expected_reads': 30.0, 'shared_reads': 10.0},
+                '3': {'expected_reads': 20.0, 'shared_reads': 5.0},
+            },
+        }))
+        (tmp_path / 'counts.json').write_text(json.dumps({'assigned_count': 100, 'unassigned_count': 5}))
+        (tmp_path / 'taxonomy.tsv').write_text(
+            'tax_id\tspecies\tgenus\tfamily\torder\tclass\tphylum\tsuperkingdom\n'
+            '1\tEscherichia coli\tEscherichia\tEnterobacteriaceae\tO\tC\tP\tBacteria\n'
+            '2\tEscherichia fergusonii\tEscherichia_B\tEnterobacteriaceae\tO\tC\tP\tBacteria\n'
+            '3\tShigella flexneri\tShigella\tEnterobacteriaceae\tO\tC\tP\tBacteria\n'
+        )
+        (tmp_path / 'identical_16s.tsv').write_text(
+            'tax_id\tspecies\tgenus\tgroup\tgroup_size\tidentical_16s_species\n'
+            '1\tEscherichia coli\tEscherichia\tG1\t2\tEscherichia fergusonii\n'
+            '2\tEscherichia fergusonii\tEscherichia_B\tG1\t2\tEscherichia coli\n'
+        )
+        (tmp_path / 'cross_genus_identical.tsv').write_text(
+            'md5\tspecies_count\tsequence_ids\ttax_ids\tspecies\tgenera\tfamilies\tphyla\n'
+            'abc123\t3\t1:allele_1;2:allele_1;3:allele_1\t1;2;3\t'
+            'Escherichia coli;Escherichia fergusonii;Shigella flexneri\t'
+            'Escherichia;Escherichia_B;Shigella\tEnterobacteriaceae\tP\n'
+        )
+
+        res = subprocess.run(
+            [
+                sys.executable, os.path.join(BIN, 'write_abundance_table.py'),
+                '--abundance', 'abundance.json',
+                '--read-counts', 'counts.json',
+                '--taxonomy', 'taxonomy.tsv',
+                '--output-prefix', 'sample_rel-abundance',
+                '--counts',
+                '--identical-16s', 'identical_16s.tsv',
+                '--cross-genus-identical', 'cross_genus_identical.tsv',
+            ],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+        assert res.returncode == 0, res.stderr
+
+        df = pd.read_csv(tmp_path / 'sample_rel-abundance.tsv', sep='\t', dtype=str, keep_default_na=False)
+        assert list(df.columns) == [
+            'species', 'abundance', 'genus', 'family', 'order', 'class', 'phylum', 'superkingdom',
+            'estimated_counts', 'identical_16s_species', 'cross_genus_identical_species', 'shared_read_fraction',
+        ]
+        by_sp = df.set_index('species')
+        # Same-genus (with GTDB suffix stripped: Escherichia_B == Escherichia) stays in identical_16s_species;
+        # other-genus partners appear in cross_genus_identical_species!
+        assert by_sp.loc['Escherichia coli', 'identical_16s_species'] == 'Escherichia fergusonii'
+        assert by_sp.loc['Escherichia coli', 'cross_genus_identical_species'] == 'Shigella flexneri'
+        assert by_sp.loc['Shigella flexneri', 'identical_16s_species'] == ''
+        assert by_sp.loc['Shigella flexneri', 'cross_genus_identical_species'] == (
+            'Escherichia coli; Escherichia fergusonii'
+        )
+        assert by_sp.loc['Below detection', 'cross_genus_identical_species'] == ''
+        assert by_sp.loc['Unassigned', 'cross_genus_identical_species'] == ''
+
+        # Also verify --binomial-names aggregates cross_genus_identical_species cleanly
+        res_bin = subprocess.run(
+            [
+                sys.executable, os.path.join(BIN, 'write_abundance_table.py'),
+                '--abundance', 'abundance.json',
+                '--read-counts', 'counts.json',
+                '--taxonomy', 'taxonomy.tsv',
+                '--output-prefix', 'sample_binom',
+                '--binomial-names',
+                '--identical-16s', 'identical_16s.tsv',
+                '--cross-genus-identical', '',
+            ],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+        assert res_bin.returncode == 0, res_bin.stderr
+        df_bin = pd.read_csv(tmp_path / 'sample_binom.tsv', sep='\t', dtype=str, keep_default_na=False)
+        assert 'cross_genus_identical_species' in df_bin.columns
+        assert list(df_bin['cross_genus_identical_species']) == ['', '', '', '', '']
 
 
 def test_single_reported_species_gets_the_point_interval(tmp_path):

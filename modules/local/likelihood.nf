@@ -4,6 +4,7 @@ process LIKELIHOOD {
 
     input:
     tuple val(sample_id), path(alignments)
+    path allele_weights
 
     output:
     tuple val(sample_id), path("${sample_id}_read_scores.npz"), emit: scores
@@ -11,11 +12,13 @@ process LIKELIHOOD {
     path "versions.yml", emit: versions
 
     script:
+    def weights_opt = allele_weights ? "--allele-weights \"${allele_weights}\"" : ''
     """
     read_likelihood.py \\
         --alignments "${alignments}" \\
         --scores "${sample_id}_read_scores.npz" \\
         --counts "${sample_id}_read_counts.json" \\
+        ${weights_opt} \\
         ${params.read_assignments ? '--read-names' : ''}
     python_versions.py "${task.process}" > versions.yml
     """
