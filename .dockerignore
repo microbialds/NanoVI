@@ -1,0 +1,12 @@
+.git/
+.github/
+tests/
+docs/
+work/
+results/
+test_results/
+.nextflow*
+.nf-test*
+.pytest_cache/
+__pycache__/
+*.pyc

@@ -1,12 +1,12 @@
 # Developing NanoVI
 
 For people changing NanoVI's code or images, or making a release. Running NanoVI needs none
-of this: see the [README](../README.md). The repository's layout and conventions (where a new
-parameter goes, how modules call the Python scripts) are in `CLAUDE.md` at its root.
+of this: see the [README](../README.md). The process graph and parameter gates are documented
+in [workflow.md](workflow.md).
 
 ## Building the containers
 
-Every Python step runs in one image, `ghcr.io/microbialds/nanovi-python:<version>` (Python 3.11, with the exact package versions in `containers/requirements.txt`); nothing is installed at run time, so the pipeline runs on compute nodes without internet access. To test a change to the image, build it locally under the tag `conf/base.config` uses, and Docker runs the local copy instead of pulling it:
+Every Python step runs in one image, `ghcr.io/microbialds/nanovi-python:<version>` (Python 3.11, with the exact package versions in `containers/requirements.txt`); nothing is installed at run time, so the pipeline runs on compute nodes without internet access. To test a change to the image, build it locally under the tag `conf/base.config` uses so Docker runs the local copy directly:
 
 **Docker:**
 ```bash
