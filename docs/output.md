@@ -27,7 +27,7 @@ database, 30 that are not 16S). How the numbers are computed is in
 └── report/                                    (--report)
 ```
 
-### Per-sample table: `sample_outputs/<sample>_rel-abundance.tsv`
+### Per-sample table (`sample_outputs/<sample>_rel-abundance.tsv`)
 
 Tab-separated, one row per species the sample is estimated to contain, then two fixed
 rows, `Below detection` and `Unassigned`, always last and always present so that tables
@@ -39,12 +39,12 @@ none did); the run log warns, naming it.
 | Column | When | Meaning |
 |---|---|---|
 | `species` | always | Species name as the database's `taxonomy.tsv` gives it: whole, GTDB clade suffixes included (`Listeria monocytogenes_B`). With `--binomial_names`, cut to genus and epithet (`Candidatus` names keep three words) and rows that then share a name summed. A tax ID that `taxonomy.tsv` lacks, or that has no species name there, is reported as `Unknown taxid <id>` with a warning |
-| `abundance` | always | Posterior mean relative abundance of the species among the reads with at least one scored alignment, renormalised over the reported species, so the species rows sum to 1. It is a share of 16S reads, not of cells (`--cell_abundance` writes a copy-number-corrected table beside it). `0` on the two placeholder rows |
+| `abundance` | always | Posterior mean relative abundance of the species among the reads with at least one scored alignment, renormalised over the reported species, so the species rows sum to 1. Represents a share of 16S reads (`--cell_abundance` writes a copy-number-adjusted table beside it). `0` on the two placeholder rows |
 | `genus` … `superkingdom` | always | Lineage from `taxonomy.tsv` (`genus`, `family`, `order`, `class`, `phylum`, `superkingdom`). On the placeholder rows and on `Unknown taxid` rows with blank ranks, each rank repeats the row's label, so collapsing to a higher rank keeps them apart |
 | `estimated_counts` | `--keep_counts` (default on) | Reads attributed to the species: `abundance` × (reads with a scored alignment − reads below detection), rounded by largest remainder so the species rows add up exactly. `Below detection` holds the reads whose candidate species were all pruned; `Unassigned` the reads with no scored alignment (no alignment, or only alignments using an error operation absent from the sample's error profile). All rows together add up to the reads that passed the length filter |
 | `identical_16s_species` | always | The species of the same genus that share at least one identical 16S sequence with this species in the database, `; `-separated; empty for most species and on the placeholder rows. 16S cannot separate these species, so the split between them is not evidence for either (see below) |
 | `shared_read_fraction` | always | The share of this species' expected reads whose responsibility it splits with another reported species (another species takes at least 1% of the read). 0 means every read is the species' own; a high value means the abundance rests on reads another species explains as well. Empty on the placeholder rows |
-| `ci_lower`, `ci_upper` | `--credible_intervals` (VB only) | 2.5% and 97.5% quantiles of the species' mean-field posterior marginal: 95% **sampling** intervals, not calibrated uncertainty (they covered the true abundance in 93%, 81% and 38% of cases at 1,000, 10,000 and 50,000 reads). Empty on the placeholder rows |
+| `ci_lower`, `ci_upper` | `--credible_intervals` (VB only) | 2.5% and 97.5% quantiles of the species' mean-field posterior marginal: 95% read-count sampling intervals (empirical coverage 93%, 81% and 38% at 1,000, 10,000 and 50,000 reads). Empty on the placeholder rows |
 
 On the e2e fixture (with `--credible_intervals`; lineage columns left out):
 
@@ -66,16 +66,16 @@ such reads. No species in this small database shares an identical 16S with anoth
 `identical_16s_species` is empty; on GTDB r226, for example, *Staphylococcus argenteus*
 lists *Staphylococcus aureus; Staphylococcus schweitzeri; Staphylococcus singaporensis*.
 
-**Where `identical_16s_species` comes from.** From the database's `identical_16s.tsv`
+**Origin of `identical_16s_species`.** Read from the database's `identical_16s.tsv`
 (below). For a database directory without one, the pipeline's IDENTICAL_16S step builds
 it once from `species_taxid.fasta` and `taxonomy.tsv` and keeps it in the index cache as
 `species_taxid.<fasta md5>.<taxonomy md5>.identical_16s-<script md5>.tsv` (first 12 hex
 digits of each MD5). An `identical_16s.tsv` in `--db` is used as it is when the run's taxonomy is
 `<db>/taxonomy.tsv`; with another `--taxonomy_tsv` it is ignored and the table is built
 from the FASTA and that taxonomy. With `--db_index`
-and no FASTA in `--db`, the column is left empty. Species whose 16S genes are nearly,
-but not exactly, identical (for example the *Bacillus subtilis* complex on R9.4.1
-reads) are not listed.
+and no FASTA in `--db`, the column is left empty. Species whose 16S genes differ by one or a few nucleotides
+(for example the *Bacillus subtilis* complex on R9.4.1
+reads) are omitted from this exact-match list.
 
 **Summed rows.** With `--binomial_names` (or a name repeated in a custom taxonomy), a
 row sums several tax IDs: `abundance` and `estimated_counts` add up,
@@ -83,7 +83,7 @@ row sums several tax IDs: `abundance` and `estimated_counts` add up,
 counts only the reads split with species of other rows (a read split between the summed
 tax IDs is the row's own), and the interval uses their summed Dirichlet parameter.
 
-### Per-read assignments: `sample_outputs/<sample>_read_assignments.tsv.gz`
+### Per-read assignments (`sample_outputs/<sample>_read_assignments.tsv.gz`)
 
 Only with `--read_assignments`. A gzipped, tab-separated long table with one line per
 read and row of the per-sample table. It lists every read that passed the length filter:
@@ -129,7 +129,7 @@ read_id                    species                   probability
 non16S_15                  Unassigned                1.0
 ```
 
-### Ambiguity groups: `sample_outputs/<sample>_groups.tsv`
+### Ambiguity groups (`sample_outputs/<sample>_groups.tsv`)
 
 Only with `--ambiguity_groups`. The per-sample table's species rows grouped where the
 sample cannot separate them, so that a pair of species whose reads are split by
@@ -163,7 +163,7 @@ other rows together take 0.01 of it.
 | `ci_lower`, `ci_upper` | `--credible_intervals` (VB only) | From the group's summed Dirichlet parameter, Beta(Σ α, A − Σ α), as for a summed species row. For a group of one they equal the species row's |
 | `cell_abundance`, `copy_number`, `copy_number_level` | `--cell_abundance` | The sum of the members' cell-level shares (below), the cell-weighted mean of their copy numbers and the coarsest level any member's came from, over the members that have one. Empty for a group none of whose members has a copy number, and on the placeholder rows |
 
-The 0.25 and the family rule come from the 2026 benchmark ([NanoVI-paper `ambiguity_2026.md`](https://github.com/microbialds/NanoVI-paper/blob/main/docs/benchmarks/ambiguity_2026.md)): on simulated communities the group table's L1 against the truth summed over the same groups was 0.075, against the species table's 0.132 (0.010 when the listed relatives count towards their group), and 0.326 against 0.352 on 13 real mock communities. The cost: about 1.5 of the 12 species that the species table had within 25% of the truth went into a group per simulated sample. Without the family rule, 7 of the 18 groups on the real mocks joined a false-positive species to a mock species of another phylum or class; the rule removes them, with L1 within 0.001, and leaves those false positives as rows of their own (3.54 per real mock against 2.85 without the rule and 5.15 in the species table).
+The 0.25 threshold and the family constraint balance group accuracy against over-merging: on simulated communities the group table's L1 against the truth summed over the same groups was 0.075 compared with the species table's 0.132 (0.010 when listed relatives count towards their group), and 0.326 compared with 0.352 on 13 mock communities, while merging about 1.5 of the 12 species per simulated sample that the species table resolved within 25% of truth. Without the family constraint, 7 of the 18 groups on mocks joined a false-positive species to a mock species of another phylum or class; the family constraint removes those cross-family links while changing L1 by less than 0.001, leaving those false positives as single-species rows (3.54 per mock compared with 2.85 without the constraint and 5.15 in the species table).
 
 The group table is per sample: groups are formed from each sample's own reads, so two
 samples can group the same species differently, and `combine-outputs`, `collapse-taxonomy`
@@ -189,7 +189,7 @@ left out, the latter is empty since the fixture's 11 sequences are all distinct)
 *S. mitis*, which the fixture splits correctly, share 0.101 of *S. pneumoniae*'s reads and
 stay apart.
 
-### Cell-level abundance: `sample_outputs/<sample>_cell-abundance.tsv`
+### Cell-level abundance (`sample_outputs/<sample>_cell-abundance.tsv`)
 
 Only with `--cell_abundance`, which needs `copy_numbers.tsv` in `--db` and the database's
 own `taxonomy.tsv` (a database built without copy numbers, or another `--taxonomy_tsv`,
@@ -250,15 +250,14 @@ members) and copy number 7.
 The table is per sample, like the group table: the consolidated tables,
 `collapse-taxonomy` and `combine-outputs` use the species tables.
 
-In the 2026 benchmark ([NanoVI-paper `copy_number_2026.md`](https://github.com/microbialds/NanoVI-paper/blob/main/docs/benchmarks/copy_number_2026.md)) the cell table's species L1 against the cell-level
-composition was 0.130 on 40 simulated communities whose reads were drawn in proportion
-to cells × copies (the read-level table: 0.343; 0.116 with each simulated genome's own
-copy number), and 0.367 on 12 Zymo mocks against the cell numbers of their manuals'
-Table 1 (read-level table 0.438). On the mocks this only confirms the copy numbers: Zymo
-derives its cell shares from the same 16S shares and copy numbers. Replacing the
+On 40 simulated communities whose reads scale with cells × copies, the cell table reduced species L1 against the cell-level
+composition to 0.130 (read-level table: 0.343; 0.116 using each simulated genome's exact
+copy number), and to 0.367 on 12 Zymo mocks against the cell shares in their manuals'
+Table 1 (read-level table: 0.438, reflecting copy-number concordance since Zymo
+derives its cell shares from 16S shares and copy numbers). Replacing the
 community species' own values with their genus medians raised L1 by 0.106 and 0.033.
 
-### Consolidated tables: `consolidated_output/`
+### Consolidated tables (`consolidated_output/`)
 
 Built from every sample's table, in the layout phyloseq imports (`otu_table`,
 `tax_table`, `sample_data`). Rows are species, sorted by name, then `Below detection`
@@ -295,13 +294,13 @@ ps   <- prune_taxa(!taxa_names(ps) %in% c("Below detection", "Unassigned"), ps)
 | `bam/<sample>_vi_alignments.bam` | With `--keep_files`: minimap2's alignments, unsorted: per read the primary, up to `--N` secondary and any supplementary alignments, unmapped reads included |
 | `index_cache/<fasta stem>.<md5>.<type>.k<k>.minimap2-<version>.mmi` | The minimap2 index built with `-x <type> -k <kmer_size>`, and its `.versions.yml` (`:` in `lr:hq` becomes `lr-hq` in the file name). A later run with the same database, settings and minimap2 version reuses it. Not built with `--db_index`. A `-stub-run` adds `.stub` to the name |
 | `index_cache/...identical_16s-<md5>.tsv` | The identical-16S table built for a database without one, and its `.versions.yml` (above) |
-| `index_cache/md5_cache.tsv` | The MD5 of the database FASTA (and of `taxonomy.tsv` when the identical-16S table is built), with each file's path, size, modification time in milliseconds and, for a local file, inode and status-change time: a later launch reads the MD5 from here instead of the file while those match (a file replaced in place, even with its size and date kept, gets a new inode or status-change time). Deleting it only makes the next launch read the files again |
+| `index_cache/md5_cache.tsv` | The MD5 of the database FASTA (and of `taxonomy.tsv` when the identical-16S table is built), with each file's path, size, modification time in milliseconds and, for a local file, inode and status-change time: a later launch reuses the cached MD5 while those attributes match (a file replaced in place, even with its size and date kept, gets a new inode or status-change time). Deleting it makes the next launch recompute the checksums |
 | `pipeline_info/timeline.html`, `report.html`, `trace.txt` | Nextflow's timeline, report and trace; the trace also records each task's requested `cpus`, `memory` and `time` |
 | `pipeline_info/software_versions.yml` | Per process, the tool versions it ran (fastplong; minimap2 and samtools; Python and numpy, pandas, scipy, pysam, biopython), plus NanoVI and Nextflow |
 
-### Run report: `report/`
+### Run report (`report/`)
 
-With `--report` (F60), the REPORT step reads what the run published (the files above: the
+With `--report`, the REPORT step reads what the run published (the files above: the
 species tables, the consolidated tables, fastplong's JSON reports, `software_versions.yml`, and the
 group, cell-level and per-read tables when their options ran) and writes:
 
@@ -338,7 +337,7 @@ groups. The report carries the day the run started (UTC), and two renders of the
 give byte-identical files. On the e2e fixture with every option the PDF has 9 pages; on a
 117-sample run, 16.
 
-#### Rendering a report from a finished run
+#### Standalone report generation
 
 `bin/nanovi_report.py` renders the report from a results folder, for a run made without
 `--report` or to group the samples afterwards. It runs in the report image, which holds the
@@ -399,7 +398,7 @@ pipeline's image. See the README for the options. It writes:
 | `species_taxid.fasta` | GTDB 16S sequences of at least `--min-length` bp (900), identical sequences within a species kept once, headers `>taxid:db_name:n`. Tax IDs number the species names in alphabetical order, so a rebuild from the same file gives the same IDs |
 | `taxonomy.tsv` | `tax_id`, `species`, `genus`, `family`, `order`, `class`, `phylum`, `superkingdom` (GTDB's domain), one row per species in the input, including species with no sequence that passes the length filter. GTDB's clade suffixes are stripped by default (`--merge-gtdb-suffixes`), or kept with `--no-merge-gtdb-suffixes` (`--merge_gtdb_suffixes false`) |
 | `identical_16s.tsv` | One row per species that shares at least one identical sequence with another species of its genus (genera compared with GTDB's suffixes stripped, so `Pseudomonas_E` counts as `Pseudomonas`). Columns: `tax_id`, `species`, `genus`; `group` (`G1`, `G2`, …, largest first: the species of the genus linked through shared sequences, directly or through a chain); `group_size`; `identical_16s_species` (the species it shares a sequence with directly, `; `-separated, the value the pipeline copies into its column). A sequence that a species of another genus also carries still links the species of each genus that carry it; only the link across genera is left out |
-| `cross_genus_identical.tsv` | One row per sequence found in species of more than one genus. Columns: `md5` (of the uppercase sequence), `species_count`, `sequence_ids` and `tax_ids` of the carriers, and the `species`, `genera`, `families` and `phyla` they span (`;`-separated). In GTDB most are contaminant contigs in an assembly, but real strains carry some of them (below). With the default `--cross-genus-rule keep` they stay in the database: on the exact database at `-N 3` they carried no false-positive abundance in the benchmark. With another rule the file still lists the sequences as built, since they are what the rule acted on |
+| `cross_genus_identical.tsv` | One row per sequence found in species of more than one genus. Columns: `md5` (of the uppercase sequence), `species_count`, `sequence_ids` and `tax_ids` of the carriers, and the `species`, `genera`, `families` and `phyla` they span (`;`-separated). In GTDB many are contaminant contigs in draft assemblies, while genuine strains carry some shared alleles (below). With the default `--cross-genus-rule keep` they remain in the database: on the unclustered database at `-N 3` they carried zero false-positive abundance on simulated communities. With another rule the file still lists the sequences as built, recording what the rule acted on |
 | `cross_genus_removed.tsv` | Only with a `--cross-genus-rule` other than `keep`: one row per entry the rule removed from `species_taxid.fasta`. Columns: `sequence_id`, `tax_id`, `species`, `genus`, `md5` (as in `cross_genus_identical.tsv`), `rule`, `kept_in` (the genus, as in `taxonomy.tsv` with GTDB's suffixes stripped, in which the sequence was kept; empty when the rule removed every copy). `remove` removes every copy; `best-genus` keeps the sequence only in the genus with the most entries carrying it; `most-copies` keeps it only in the genus whose entries stand for the most input sequences of at least `--min-length` (about one per genome), the genus with the most entries in the database breaking a tie. A tie the rule cannot break removes every copy. Genera are compared with GTDB's suffixes stripped |
 | `cross_genus_emptied.tsv` | Only with a `--cross-genus-rule` other than `keep`: one row per species left with no sequence. Columns: `tax_id`, `species`, `genus`, `sequences_removed`. The species stay in `taxonomy.tsv`, as species with no sequence of `--min-length` do, but no read can be assigned to them |
 | `copy_numbers.tsv` | Only with `--gtdb-metadata` (or `--copy-numbers`, a table as for `--cmd build-database`): one row per species of `taxonomy.tsv`. Columns: `tax_id`, `species`; `copy_number` (16S copies per genome, empty when none); `level` (`species`: the median `ssu_count` over the species' `Complete Genome` assemblies with at least one 16S gene; `genus` or `family`: the median of the species values of its genus, or else of its family, ranks compared with the ranks above them; `none`); `n_genomes` (the complete genomes behind a species value); `source` (`gtdb_complete_genomes:` and the metadata files, or `table:` and the table). `ssu_count` is the number of 16S genes GTDB finds in the genome (HMMER with Barrnap's models), the genome's records in `ssu_all`; draft assemblies are not used because their rRNA operons collapse (in r226, 72% of drafts count 0 or 1; complete genomes 5.3 on average). A blank genus or family fills nothing. `--cell_abundance` reads it. A rebuild without a source removes an earlier `copy_numbers.tsv` |
@@ -435,12 +434,10 @@ sequences are carried by one species in each genus, so `best-genus` ties on 1,09
 (1,117) of the 1,360 sequences and removes every copy of them; `most-copies` removes
 every copy of 4.
 
-The rule stays `keep` by default (D38). In the 2026 benchmark
-([NanoVI-paper `cross_genus_2026.md`](https://github.com/microbialds/NanoVI-paper/blob/main/docs/benchmarks/cross_genus_2026.md)) each
-rule reports 0.1-0.4 fewer false-positive species per sample, but makes species L1 on
-the real mock communities worse on 12-13 of 13 samples (+0.004 to +0.006): the mock
-strains carry some of these sequences (*E. coli* loses 73-133 entries), so they are not
-all contaminants. `most-copies` costs least. Example rows (default build):
+The rule defaults to `keep`. Pre-cleaning rules
+report 0.1-0.4 fewer false-positive species per sample while increasing species L1 on
+12-13 of 13 mock samples (+0.004 to +0.006), because mock
+strains carry some shared sequences (*E. coli* loses 73-133 entries). `most-copies` removes the fewest genuine entries. Example rows (unmerged build):
 
 ```
 identical_16s.tsv
