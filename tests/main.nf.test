@@ -824,8 +824,11 @@ nextflow_pipeline {
         then {
             assert workflow.success
             assert workflow.trace.succeeded()*.name == ["BUILD_GTDB_DATABASE:BUILD_GTDB_DB"]
-            ['species_taxid.fasta', 'taxonomy.tsv', 'identical_16s.tsv', 'cross_genus_identical.tsv',
-             'copy_numbers.tsv', 'merged_species.tsv'].each { assert file("${outputDir}/db_gtdb/${it}").exists() }
+            ['alleles.fasta', 'allele_species_weights.tsv', 'taxonomy.tsv', 'db_build_stats.tsv',
+             'identical_16s.tsv', 'cross_genus_identical.tsv', 'copy_numbers.tsv', 'merged_species.tsv'].each {
+                assert file("${outputDir}/db_gtdb/${it}").exists()
+            }
+            assert !file("${outputDir}/db_gtdb/species_taxid.fasta").exists()
             assert !file("${outputDir}/db_gtdb/cross_genus_removed.tsv").exists()
             // A brace glob keeps its comma, and a file named twice is staged once
             def lines = file("${metaDir}/trace.csv").readLines()
@@ -851,9 +854,11 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            ['species_taxid.fasta', 'taxonomy.tsv', 'identical_16s.tsv', 'cross_genus_identical.tsv'].each {
+            ['alleles.fasta', 'allele_species_weights.tsv', 'taxonomy.tsv', 'db_build_stats.tsv',
+             'identical_16s.tsv', 'cross_genus_identical.tsv'].each {
                 assert file("${outputDir}/db_gtdb_unmerged/${it}").exists()
             }
+            assert !file("${outputDir}/db_gtdb_unmerged/species_taxid.fasta").exists()
             assert !file("${outputDir}/db_gtdb_unmerged/merged_species.tsv").exists()
         }
     }
@@ -1421,8 +1426,9 @@ nextflow_pipeline {
             assert !file("${outputDir}/sample_outputs/e2e_mock_cell-abundance.tsv").exists()
             def rows = readTsv(result)
             def expected = readTsv("${projectDir}/tests/test_data/e2e/expected.tsv")
-            // The fixture's 11 species share no identical 16S (D24): the column is there, empty
+            // The fixture's 11 species share no identical 16S within or across genera: both columns are there, empty
             assert rows.every { it.containsKey('identical_16s_species') && it.identical_16s_species == '' }
+            assert rows.every { it.containsKey('cross_genus_identical_species') && it.cross_genus_identical_species == '' }
             // shared_read_fraction by default (D27); the interval columns only with --credible_intervals
             assert rows.every { it.containsKey('shared_read_fraction') && !it.containsKey('ci_lower') }
             def flexneri = rows.find { it.species == 'Shigella flexneri' }
@@ -1504,7 +1510,8 @@ nextflow_pipeline {
             assert workflow.success
             def header = file("${outputDir}/sample_outputs/e2e_mock_rel-abundance.tsv").readLines()[0].split('\t') as List
             assert header == ['species', 'abundance', 'genus', 'family', 'order', 'class', 'phylum', 'superkingdom',
-                              'identical_16s_species', 'shared_read_fraction', 'ci_lower', 'ci_upper']
+                              'identical_16s_species', 'cross_genus_identical_species', 'shared_read_fraction',
+                              'ci_lower', 'ci_upper']
             assert !file("${outputDir}/consolidated_output/otu_table_counts.tsv").exists()
             assert file("${outputDir}/bam/e2e_mock_vi_alignments.bam").exists()
             assert file("${outputDir}/filtered/e2e_mock_filtered.fastq.gz").exists()
@@ -1823,18 +1830,22 @@ nextflow_pipeline {
             assert workflow.success
             // The fixture's database was built from the same records with build_gtdb_db.py (its README);
             // with merge_gtdb_suffixes = true by default, merged_species.tsv is also written
-            ['species_taxid.fasta', 'taxonomy.tsv', 'copy_numbers.tsv'].each {
+            ['taxonomy.tsv', 'copy_numbers.tsv'].each {
                 assert file("${outputDir}/e2e/${it}").text == file("${projectDir}/tests/test_data/e2e/db/${it}").text
             }
+            assert file("${outputDir}/e2e/alleles.fasta").exists()
+            assert file("${outputDir}/e2e/allele_species_weights.tsv").exists()
+            assert file("${outputDir}/e2e/db_build_stats.tsv").exists()
+            assert !file("${outputDir}/e2e/species_taxid.fasta").exists()
             assert file("${outputDir}/e2e/identical_16s.tsv").exists()
             assert file("${outputDir}/e2e/cross_genus_identical.tsv").exists()
             assert file("${outputDir}/e2e/merged_species.tsv").exists()
         }
     }
 
-    test("build-database --gtdb_ssu --merge_gtdb_suffixes false omits merged_species.tsv on e2e rebuild") {
+    test("build-database --gtdb_ssu --export_species_fasta true --merge_gtdb_suffixes false exports species_taxid.fasta and omits merged_species.tsv") {
         tag "e2e"
-        options "-profile test,${System.getenv('NANOVI_E2E_PROFILE') ?: 'docker'} --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --db_name e2e_unmerged --gtdb_min_length 1000 --merge_gtdb_suffixes false --copy_numbers ${projectDir}/tests/test_data/e2e/copy_number_sources.tsv"
+        options "-profile test,${System.getenv('NANOVI_E2E_PROFILE') ?: 'docker'} --gtdb_ssu ${projectDir}/tests/test_data/e2e/gtdb_style_ssu.fna --db_name e2e_unmerged --gtdb_min_length 1000 --merge_gtdb_suffixes false --export_species_fasta true --copy_numbers ${projectDir}/tests/test_data/e2e/copy_number_sources.tsv"
 
         when {
             params {
@@ -1848,11 +1859,57 @@ nextflow_pipeline {
             ['taxonomy.tsv', 'copy_numbers.tsv'].each {
                 assert file("${outputDir}/e2e_unmerged/${it}").text == file("${projectDir}/tests/test_data/e2e/db/${it}").text
             }
+            assert file("${outputDir}/e2e_unmerged/alleles.fasta").exists()
+            assert file("${outputDir}/e2e_unmerged/allele_species_weights.tsv").exists()
+            assert file("${outputDir}/e2e_unmerged/db_build_stats.tsv").exists()
             assert file("${outputDir}/e2e_unmerged/species_taxid.fasta").text ==
                 file("${projectDir}/tests/test_data/e2e/db/species_taxid.fasta").text.replace(':e2e:', ':e2e_unmerged:')
             assert file("${outputDir}/e2e_unmerged/identical_16s.tsv").exists()
             assert file("${outputDir}/e2e_unmerged/cross_genus_identical.tsv").exists()
             assert !file("${outputDir}/e2e_unmerged/merged_species.tsv").exists()
+        }
+    }
+
+    test("abundance runs natively against an alleles.fasta + allele_species_weights.tsv database without species_taxid.fasta") {
+        tag "e2e"
+        options "-profile test,${System.getenv('NANOVI_E2E_PROFILE') ?: 'docker'}"
+
+        when {
+            def dbDir = new File("${outputDir}/allele_e2e_db")
+            dbDir.mkdirs()
+            new File(dbDir, 'taxonomy.tsv').text = new File("${projectDir}/tests/test_data/e2e/db/taxonomy.tsv").text
+            def rawLines = new File("${projectDir}/tests/test_data/e2e/db/species_taxid.fasta").readLines()
+            def allelesSb = new StringBuilder()
+            def weightsSb = new StringBuilder("allele_id\ttax_id\tn_complete\tn_draft\tweight\tlog_weight\n")
+            int idx = 0
+            rawLines.each { line ->
+                if (line.startsWith('>')) {
+                    idx++
+                    def tid = line.substring(1).split(':')[0]
+                    allelesSb.append(">allele_${idx}\n")
+                    weightsSb.append("allele_${idx}\t${tid}\t1\t0\t1\t0\n")
+                } else {
+                    allelesSb.append("${line}\n")
+                }
+            }
+            new File(dbDir, 'alleles.fasta').text = allelesSb.toString()
+            new File(dbDir, 'allele_species_weights.tsv').text = weightsSb.toString()
+            params {
+                cmd          = "abundance"
+                db           = "${outputDir}/allele_e2e_db"
+                taxonomy_tsv = "${outputDir}/allele_e2e_db/taxonomy.tsv"
+                output_dir   = "${outputDir}/results"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def lines = file("${outputDir}/results/sample_outputs/e2e_mock_rel-abundance.tsv").readLines()
+            def header = lines[0].split('\t') as List
+            assert header.contains('identical_16s_species')
+            assert header.contains('cross_genus_identical_species')
+            assert lines.any { it.startsWith('Staphylococcus aureus\t') }
+            assert lines.any { it.startsWith('Escherichia coli\t') }
         }
     }
 }

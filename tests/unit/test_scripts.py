@@ -567,8 +567,10 @@ def test_build_gtdb_db_takes_the_pipelines_underscore_spellings(tmp_path):
         f'>RS_GCF_6~c6 {lin.format(g="Beta", s="Beta one")} [ssu_len=950]\n{seq_b[:950]}\n')
     outputs = {}
     for name, opts in [('dash', ['--db-name', 'mydb', '--output-dir', 'dash', '--min-length', '1000',
+                                 '--max-length', '2200', '--draft-weight', '0.25', '--export-species-fasta',
                                  '--merge-gtdb-suffixes', '--cross-genus-rule', 'remove']),
                        ('underscore', ['--db_name', 'mydb', '--output_dir', 'underscore', '--min_length', '1000',
+                                       '--max_length', '2200', '--draft_weight', '0.25', '--export_species_fasta',
                                        '--merge_gtdb_suffixes', '--cross_genus_rule', 'remove'])]:
         result = subprocess.run([sys.executable, os.path.join(BIN, 'build_gtdb_db.py'), '--ssu', 'ssu.fna'] + opts,
                                 cwd=tmp_path, capture_output=True, text=True)
@@ -576,6 +578,8 @@ def test_build_gtdb_db_takes_the_pipelines_underscore_spellings(tmp_path):
         outputs[name] = {f.name: f.read_text() for f in sorted((tmp_path / name).iterdir())}
     assert outputs['dash'] == outputs['underscore']
     # --min_length 1000 drops Beta one's 950 bp sequence; merging the suffix puts both others under Alpha one
+    allele_headers = [line for line in outputs['dash']['alleles.fasta'].splitlines() if line.startswith('>')]
+    assert allele_headers == ['>allele_1', '>allele_2']
     headers = [line for line in outputs['dash']['species_taxid.fasta'].splitlines() if line.startswith('>')]
     assert len(headers) == 2 and len({h.split(':')[0] for h in headers}) == 1
     assert 'Alpha one' in outputs['dash']['merged_species.tsv']

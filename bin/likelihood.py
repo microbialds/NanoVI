@@ -17,8 +17,10 @@ estimators (em_estimator.py, variational_inference_bayesian.py) take the
 per-read scores it returns.
 """
 
+import csv
 import math
 from array import array
+from collections import defaultdict
 
 import numpy as np
 import pysam
@@ -144,38 +146,114 @@ def get_cigar_op_log_probabilities(sam_path):
     """
     return cigar_profile(read_alignment_records(sam_path))
 
-def read_scores_from_records(records, log_p_cigar_op, dict_longest_align, p_cigar_op_zero_locs=None):
-    """log_prob_rgs_dict on AlignmentRecords: the same scores, in the same order."""
+def read_allele_species_weights(weights_path):
+    """Read allele_species_weights.tsv into {allele_id: [(tax_id_int, log_weight_float), ...]}."""
+    mapping = defaultdict(list)
+    with open(weights_path, newline="", encoding="utf8") as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        for row in reader:
+            allele_id = (row.get("allele_id") or "").strip()
+            tax_id = (row.get("tax_id") or "").strip()
+            if not allele_id or not tax_id:
+                continue
+            if "log_weight" in row and (row["log_weight"] or "").strip():
+                log_w = float(row["log_weight"])
+            else:
+                log_w = math.log(float(row["weight"]))
+            mapping[allele_id].append((int(tax_id), log_w))
+    return dict(mapping)
+
+
+def _logsumexp(terms):
+    if len(terms) == 1:
+        return terms[0]
+    top = max(terms)
+    if not math.isfinite(top):
+        return top
+    return top + math.log(sum(math.exp(v - top) for v in terms))
+
+
+def read_scores_from_records(records, log_p_cigar_op, dict_longest_align, p_cigar_op_zero_locs=None,
+                             allele_weights=None):
+    """log_prob_rgs_dict on AlignmentRecords: supports both legacy species_taxid headers and allele_species_weights."""
     zero_locs = sorted(p_cigar_op_zero_locs or [], reverse=True)
     log_p_rgs, unassigned_set = {}, set()
-    species_tids = {}
 
-    for i in range(len(records)):
-        query_name = records.names[records.read[i]]
-        align_len = records.length[i]
-        ref = records.ref[i]
-        if not (ref >= 0 and align_len):
-            unassigned_set.add(query_name)
-            continue
-        cigar_stats = records.align_stats(i)
-        if any(cigar_stats[j] for j in zero_locs):
-            unassigned_set.add(query_name)
-            continue
-        for j in zero_locs:
-            del cigar_stats[j]
-        log_score = sum(list(map(mul, log_p_cigar_op, cigar_stats))) * (dict_longest_align[query_name] / align_len)
-        species_tid = species_tids.get(ref)
-        if species_tid is None:
-            species_tid = species_tids[ref] = int(records.ref_names[ref].split(":")[0])
-        if query_name not in log_p_rgs:
-            log_p_rgs[query_name] = ([species_tid], [log_score])
-        elif species_tid not in log_p_rgs[query_name][0]:
-            log_p_rgs[query_name][0].append(species_tid)
-            log_p_rgs[query_name][1].append(log_score)
-        else:
-            logprgs_idx = log_p_rgs[query_name][0].index(species_tid)
-            if log_p_rgs[query_name][1][logprgs_idx] < log_score:
-                log_p_rgs[query_name][1][logprgs_idx] = log_score
+    if allele_weights is None:
+        species_tids = {}
+        for i in range(len(records)):
+            query_name = records.names[records.read[i]]
+            align_len = records.length[i]
+            ref = records.ref[i]
+            if not (ref >= 0 and align_len):
+                unassigned_set.add(query_name)
+                continue
+            cigar_stats = records.align_stats(i)
+            if any(cigar_stats[j] for j in zero_locs):
+                unassigned_set.add(query_name)
+                continue
+            for j in zero_locs:
+                del cigar_stats[j]
+            log_score = sum(list(map(mul, log_p_cigar_op, cigar_stats))) * (dict_longest_align[query_name] / align_len)
+            species_tid = species_tids.get(ref)
+            if species_tid is None:
+                species_tid = species_tids[ref] = int(records.ref_names[ref].split(":")[0])
+            if query_name not in log_p_rgs:
+                log_p_rgs[query_name] = ([species_tid], [log_score])
+            elif species_tid not in log_p_rgs[query_name][0]:
+                log_p_rgs[query_name][0].append(species_tid)
+                log_p_rgs[query_name][1].append(log_score)
+            else:
+                logprgs_idx = log_p_rgs[query_name][0].index(species_tid)
+                if log_p_rgs[query_name][1][logprgs_idx] < log_score:
+                    log_p_rgs[query_name][1][logprgs_idx] = log_score
+    else:
+        ref_carriers = {}
+        per_read_alleles = {}
+        for i in range(len(records)):
+            query_name = records.names[records.read[i]]
+            align_len = records.length[i]
+            ref = records.ref[i]
+            if not (ref >= 0 and align_len):
+                unassigned_set.add(query_name)
+                continue
+            cigar_stats = records.align_stats(i)
+            if any(cigar_stats[j] for j in zero_locs):
+                unassigned_set.add(query_name)
+                continue
+            for j in zero_locs:
+                del cigar_stats[j]
+            log_score = sum(list(map(mul, log_p_cigar_op, cigar_stats))) * (dict_longest_align[query_name] / align_len)
+            read_alleles = per_read_alleles.get(query_name)
+            if read_alleles is None:
+                per_read_alleles[query_name] = {ref: log_score}
+            elif ref not in read_alleles or read_alleles[ref] < log_score:
+                read_alleles[ref] = log_score
+
+        for query_name, read_alleles in per_read_alleles.items():
+            sp_terms = {}
+            for ref, best_allele_score in read_alleles.items():
+                carriers = ref_carriers.get(ref)
+                if carriers is None:
+                    ref_name = records.ref_names[ref]
+                    if ref_name in allele_weights:
+                        carriers = allele_weights[ref_name]
+                    elif ":" in ref_name:
+                        carriers = [(int(ref_name.split(":")[0]), 0.0)]
+                    else:
+                        raise KeyError(f"Reference {ref_name!r} not found in allele_species_weights.tsv")
+                    ref_carriers[ref] = carriers
+                for species_tid, log_w in carriers:
+                    terms = sp_terms.get(species_tid)
+                    if terms is None:
+                        sp_terms[species_tid] = [best_allele_score + log_w]
+                    else:
+                        terms.append(best_allele_score + log_w)
+            if sp_terms:
+                log_p_rgs[query_name] = (
+                    list(sp_terms.keys()),
+                    [_logsumexp(terms) for terms in sp_terms.values()],
+                )
 
     assigned_reads = set(log_p_rgs.keys())
     unassigned_reads = unassigned_set - assigned_reads
@@ -184,19 +262,15 @@ def read_scores_from_records(records, log_p_cigar_op, dict_longest_align, p_ciga
 
     return log_p_rgs, unassigned_count, len(assigned_reads)
 
-def log_prob_rgs_dict(sam_path, log_p_cigar_op, dict_longest_align, p_cigar_op_zero_locs=None):
-    """Build dict mapping read_name -> (species_ids, log_scores) from SAM alignments.
-
-    Each species keeps the best score among the read's alignments to it. An
-    alignment that uses an operation with no count in the error profile
-    (p_cigar_op_zero_locs) has no score and is skipped; its read counts as
-    unassigned unless another alignment of the read is scored (F10).
-    """
+def log_prob_rgs_dict(sam_path, log_p_cigar_op, dict_longest_align, p_cigar_op_zero_locs=None,
+                      allele_weights=None):
+    """Build dict mapping read_name -> (species_ids, log_scores) from SAM alignments."""
     return read_scores_from_records(
-        read_alignment_records(sam_path), log_p_cigar_op, dict_longest_align, p_cigar_op_zero_locs
+        read_alignment_records(sam_path), log_p_cigar_op, dict_longest_align, p_cigar_op_zero_locs,
+        allele_weights=allele_weights,
     )
 
-def score_reads(sam_path, unassigned_names=False):
+def score_reads(sam_path, unassigned_names=False, allele_weights=None):
     """Error profile and read scores from one pass over a SAM or BAM file (F24).
 
     Returns (log_p_rgs, unassigned_count, assigned_count), as log_prob_rgs_dict
@@ -212,7 +286,9 @@ def score_reads(sam_path, unassigned_names=False):
         result = {}, len(records.names), 0
     else:
         log_probs, zero_locs, dict_longest_align = cigar_profile(records)
-        result = read_scores_from_records(records, log_probs, dict_longest_align, zero_locs)
+        result = read_scores_from_records(
+            records, log_probs, dict_longest_align, zero_locs, allele_weights=allele_weights
+        )
     if unassigned_names:
         # Every read of the file has an alignment record, so a read without a score is unassigned
         return (*result, [name for name in records.names if name not in result[0]])

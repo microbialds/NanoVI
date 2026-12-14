@@ -5,8 +5,9 @@ process WRITE_OUTPUT {
     input:
     tuple val(sample_id), path(abundance_json), path(read_counts)
     path taxonomy_tsv
-    path identical_16s   // the database's identical_16s.tsv, or [] when there is none (D24)
-    path copy_numbers    // the database's copy_numbers.tsv with --cell_abundance, or [] (F58)
+    path identical_16s       // the database's identical_16s.tsv, or [] when there is none
+    path cross_genus_16s     // the database's cross_genus_identical.tsv, or [] when there is none
+    path copy_numbers        // the database's copy_numbers.tsv with --cell_abundance, or []
 
     output:
     path "${sample_id}_rel-abundance.tsv", emit: result_tsv
@@ -15,8 +16,8 @@ process WRITE_OUTPUT {
     path "versions.yml", emit: versions
 
     script:
-    // Without the table the identical_16s_species column is written empty
-    def identical = identical_16s ? "\"${identical_16s}\"" : "''"
+    def identical   = identical_16s ? "\"${identical_16s}\"" : "''"
+    def cross_genus = cross_genus_16s ? "\"${cross_genus_16s}\"" : "''"
     """
     write_abundance_table.py \\
         --abundance "${abundance_json}" \\
@@ -24,6 +25,7 @@ process WRITE_OUTPUT {
         --taxonomy "${taxonomy_tsv}" \\
         --output-prefix "${sample_id}_rel-abundance" \\
         --identical-16s ${identical} \\
+        --cross-genus-identical ${cross_genus} \\
         ${params.binomial_names ? '--binomial-names' : ''} \\
         ${params.credible_intervals ? '--credible-intervals' : ''} \\
         ${params.keep_counts ? '--counts' : ''} \\
@@ -43,4 +45,3 @@ process WRITE_OUTPUT {
     END_VERSIONS
     """
 }
-

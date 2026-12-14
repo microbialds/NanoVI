@@ -14,7 +14,7 @@ import argparse
 import json
 import sys
 
-from likelihood import score_reads
+from likelihood import read_allele_species_weights, score_reads
 from read_scores import read_scores_to_arrays, save_read_scores
 
 
@@ -26,10 +26,13 @@ def main():
     parser.add_argument("--counts", required=True, help="output JSON of read counts (<sample>_read_counts.json)")
     parser.add_argument("--read-names", action="store_true",
                         help="also store the read names, for estimate_abundance.py --read-assignments")
+    parser.add_argument("--allele-weights", metavar="FILE",
+                        help="optional allele_species_weights.tsv mapping allele_id references to species")
     args = parser.parse_args()
 
+    allele_weights = read_allele_species_weights(args.allele_weights) if args.allele_weights else None
     log_p_rgs, unassigned_count, assigned_count, *unassigned_names = score_reads(
-        args.alignments, unassigned_names=args.read_names)
+        args.alignments, unassigned_names=args.read_names, allele_weights=allele_weights)
     if not assigned_count:
         # The sample still gets a table, with every read unassigned (F45)
         print(f"WARNING: {args.alignments} has no primary alignment to the database; "
