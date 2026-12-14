@@ -113,8 +113,9 @@ def test_nonomuraea_4394bp_unextracted_contig_trimming_and_exclusion(tmp_path):
     rc_contig = _distinct_seq(21, 300) + build_gtdb_db.reverse_complement(rc_core) + _distinct_seq(22, 2574)
     assert len(rc_contig) == 4394
 
-    # Already-extracted r232-style record where [ssu_len=...] holds contig start coordinate
+    # Already-extracted r232-style records where [ssu_len=...] holds contig start coordinate
     r232_seq = _distinct_seq(30, 1539)
+    r232_full_contig_mag = _distinct_seq(31, 1241)
 
     records = [
         # 1. Valid 4,394 bp Nonomuraea contig -> trimmed to 1,550 bp (277..1826, 1-based closed)
@@ -158,6 +159,12 @@ def test_nonomuraea_4394bp_unextracted_contig_trimming_and_exclusion(tmp_path):
             "[location=3..1530] [ssu_len=4394000] [contig_len=4722312]",
             r232_seq,
         ),
+        # 8. Already-extracted r232 MAG contig where seq_len == contig_len <= 2200 and [ssu_len=1] -> kept!
+        (
+            f'>RS_GCF_8~c8 {LIN.format(g="Escherichia", s="Escherichia fergusonii")} '
+            "[location=289..1524] [ssu_len=1] [contig_len=1241]",
+            r232_full_contig_mag,
+        ),
     ]
     ssu = tmp_path / "ssu.fna"
     ssu.write_text("".join(f"{h}\n{s}\n" for h, s in records))
@@ -165,17 +172,18 @@ def test_nonomuraea_4394bp_unextracted_contig_trimming_and_exclusion(tmp_path):
     build_gtdb_db.build_database(str(ssu), "testdb", str(out), min_length=900, max_length=2200)
 
     alleles = dict(build_gtdb_db.fasta_records(str(out / "alleles.fasta")))
-    assert list(alleles.keys()) == [">allele_1", ">allele_2", ">allele_3"]
+    assert list(alleles.keys()) == [">allele_1", ">allele_2", ">allele_3", ">allele_4"]
     assert alleles[">allele_1"] == ssu_core
     assert alleles[">allele_2"] == rc_core
     assert alleles[">allele_3"] == r232_seq
+    assert alleles[">allele_4"] == r232_full_contig_mag
 
     stats = _read_stats(out)
     assert stats["unextracted_contigs_trimmed"] == "2"
     assert stats["unextracted_contigs_excluded"] == "3"
     assert stats["excluded_below_min_length"] == "1"
     assert stats["excluded_above_max_length"] == "3"
-    assert stats["unique_global_alleles"] == "3"
+    assert stats["unique_global_alleles"] == "4"
 
 
 def test_within_species_substring_containment_and_unique_genome_union(tmp_path):

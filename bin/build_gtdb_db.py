@@ -183,12 +183,11 @@ def resolve_ssu_sequence(seq: str, tags: dict, min_length: int, max_length: int)
             loc_valid_subinterval = True
 
     is_unextracted_contig = False
-    if contig_len is not None and seq_len == contig_len:
-        if seq_len > max_length or loc_valid_subinterval or (ssu_len is not None and ssu_len < seq_len):
-            is_unextracted_contig = True
-    elif contig_len is None and seq_len > max_length and (loc_valid_subinterval or loc is None):
-        # Raw contig without [contig_len=...]: trim if valid [location=...] exists, else exclude as contig
-        if loc_valid_subinterval or ssu_len is None or (ssu_len is not None and ssu_len != seq_len):
+    if seq_len > max_length:
+        if contig_len is not None and seq_len == contig_len:
+            if loc_valid_subinterval or ssu_len is None or ssu_len != seq_len:
+                is_unextracted_contig = True
+        elif contig_len is None and (loc_valid_subinterval or ssu_len is None or ssu_len != seq_len):
             is_unextracted_contig = True
 
     if is_unextracted_contig:
@@ -202,9 +201,6 @@ def resolve_ssu_sequence(seq: str, tags: dict, min_length: int, max_length: int)
             if len(sub) > max_length:
                 return None, "contig_too_long"
             return sub, "trimmed"
-        # Unextracted contig without valid SSU sub-coordinates
-        if ssu_len is not None and ssu_len < min_length and seq_len <= max_length:
-            return None, "contig_too_short"
         return None, "contig_too_long"
 
     if seq_len < min_length:
